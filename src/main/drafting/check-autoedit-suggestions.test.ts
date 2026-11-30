@@ -4,7 +4,10 @@ import type { AutoeditSuggestionDraftView } from '#contract/ipc-contract.ts';
 import { test } from '#testing/test.ts';
 
 import { checkAutoeditSuggestions } from './check-autoedit-suggestions.ts';
-import type { AutoeditSuggestionContext } from './check-autoedit-suggestions.ts';
+import type {
+  AutoeditSuggestionContext,
+  CheckedAutoeditDrops,
+} from './check-autoedit-suggestions.ts';
 import type { ProposedSuggestion } from './parse-autoedit-answer.ts';
 
 function head(): string {
@@ -51,6 +54,21 @@ function onlyFileA(): AutoeditSuggestionContext['texts'] {
   return new Map([[head(), new Map([['src/a.ts', fileOf(42)]])]]);
 }
 
+function drops(counts: Partial<CheckedAutoeditDrops> = {}): CheckedAutoeditDrops {
+  return {
+    unknownId: 0,
+    repeatedId: 0,
+    emptyInsertion: 0,
+    tooLarge: 0,
+    notShown: 0,
+    notText: 0,
+    pastEnd: 0,
+    overlapping: 0,
+    overLimit: 0,
+    ...counts,
+  };
+}
+
 function proposed(overrides: Partial<ProposedSuggestion> = {}): ProposedSuggestion {
   return { path: 'src/a.ts', startLine: 6, endLine: 6, replacement: 'new', ...overrides };
 }
@@ -73,7 +91,7 @@ describe('checkAutoeditSuggestions', () => {
         { path: 'src/a.ts', startLine: 41, endLine: 40, replacement: 'inserted' },
         { path: 'src/a.ts', startLine: 43, endLine: 42, replacement: 'at the end' },
       ],
-      dropped: 0,
+      dropped: drops(),
     });
   });
 
@@ -86,10 +104,13 @@ describe('checkAutoeditSuggestions', () => {
       ],
       context(),
     );
-    expect(checked).toStrictEqual({ suggestions: [], dropped: 2 });
+    expect(checked).toStrictEqual({
+      suggestions: [],
+      dropped: drops({ unknownId: 1, repeatedId: 1 }),
+    });
   });
 
-  test('drops suggestions outside the shown lines, the file or the head', ({ expect }) => {
+  test('drops suggestions outside the shown lines, a text file or the file’s end', ({ expect }) => {
     const checked = checkAutoeditSuggestions(
       [
         proposed({ startLine: 14, endLine: 16 }),
@@ -97,10 +118,13 @@ describe('checkAutoeditSuggestions', () => {
         proposed({ path: 'src/c.ts', startLine: 6, endLine: 6 }),
         proposed({ path: 'src/b.ts', startLine: 3, endLine: 2 }),
         proposed({ startLine: 5, endLine: 5 }),
+        proposed({ startLine: 44, endLine: 44 }),
+        proposed({ startLine: 44, endLine: 43 }),
       ],
       context({
         shownLines: [
           { path: 'src/a.ts', start: 5, end: 15 },
+          { path: 'src/a.ts', start: 40, end: 45 },
           { path: 'src/b.ts', start: 3, end: 4 },
           { path: 'src/c.ts', start: 1, end: 10 },
         ],
@@ -109,7 +133,7 @@ describe('checkAutoeditSuggestions', () => {
     );
     expect(checked).toStrictEqual({
       suggestions: [{ path: 'src/a.ts', startLine: 5, endLine: 5, replacement: 'new' }],
-      dropped: 4,
+      dropped: drops({ notShown: 2, notText: 2, pastEnd: 2 }),
     });
   });
 
@@ -131,7 +155,7 @@ describe('checkAutoeditSuggestions', () => {
         { path: 'src/a.ts', startLine: 10, endLine: 9, replacement: 'new' },
         { path: 'src/a.ts', startLine: 7, endLine: 8, replacement: 'new' },
       ],
-      dropped: 3,
+      dropped: drops({ overlapping: 3 }),
     });
   });
 
@@ -153,7 +177,7 @@ describe('checkAutoeditSuggestions', () => {
         { key: 'f2', path: 'src/b.ts', startLine: 3, endLine: 3, replacement: 'TWO' },
         { path: 'src/a.ts', startLine: 10, endLine: 11, replacement: 'takes the old lines' },
       ],
-      dropped: 1,
+      dropped: drops({ overlapping: 1 }),
     });
   });
 
@@ -180,7 +204,7 @@ describe('checkAutoeditSuggestions', () => {
     );
     expect(checked).toStrictEqual({
       suggestions: [{ path: 'src/a.ts', startLine: 6, endLine: 6, replacement: 'new' }],
-      dropped: 3,
+      dropped: drops({ emptyInsertion: 1, tooLarge: 1, overLimit: 1 }),
     });
   });
 });

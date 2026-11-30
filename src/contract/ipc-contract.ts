@@ -1648,9 +1648,36 @@ export interface AutoeditSuggestionView {
 }
 
 /**
+ * How many of an autoedit answer's suggestions main left out, by why (ADR 0125, amendment
+ * "Autoedit: body and suggestions"). Each suggestion counts once, under the first check it failed.
+ */
+export interface AutoeditDropsView {
+  /** Not a suggestion of the answer's shape. */
+  readonly malformed: number;
+  /** Revises a suggestion the draft doesn't have. */
+  readonly unknownId: number;
+  /** Revises a suggestion an earlier one in the answer already revised. */
+  readonly repeatedId: number;
+  /** An insertion of no text. */
+  readonly emptyInsertion: number;
+  /** A replacement over `uraSuggestionLimits.maxReplacementBytes`. */
+  readonly tooLarge: number;
+  /** On lines the prompt didn't show. */
+  readonly notShown: number;
+  /** In a file that isn't text at the head. */
+  readonly notText: number;
+  /** On lines past the end of the file at the head. */
+  readonly pastEnd: number;
+  /** Overlaps another of the note's suggestions. */
+  readonly overlapping: number;
+  /** Would take the note over `uraSuggestionLimits.maxSuggestions`. */
+  readonly overLimit: number;
+}
+
+/**
  * The autoedited note: its new body (Markdown) and the suggestions it revised or added, for the
  * form to show until the reviewer keeps, edits or undoes them; `droppedSuggestions` counts the
- * ones main left out as invalid. Or why the model gave none: `errorKind` is the model port's error
+ * ones main left out, by why. Or why the model gave none: `errorKind` is the model port's error
  * kind (`timeout`, `not-authenticated`, `invalid-output`, …) or `refused` for a draft that can't
  * be autoedited, and `message` says what to do.
  */
@@ -1659,7 +1686,7 @@ export type AutoeditedNoteView =
       readonly outcome: 'autoedited';
       readonly body: string;
       readonly suggestions: readonly AutoeditSuggestionView[];
-      readonly droppedSuggestions: number;
+      readonly droppedSuggestions: AutoeditDropsView;
       readonly model: string | undefined;
     }
   | { readonly outcome: 'failed'; readonly errorKind: string; readonly message: string };

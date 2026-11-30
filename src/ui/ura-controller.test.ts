@@ -347,7 +347,18 @@ describe('UraController', () => {
           outcome: 'autoedited',
           body: 'Longer.',
           suggestions: [added],
-          droppedSuggestions: 1,
+          droppedSuggestions: {
+            malformed: 0,
+            unknownId: 0,
+            repeatedId: 0,
+            emptyInsertion: 0,
+            tooLarge: 0,
+            notShown: 1,
+            notText: 0,
+            pastEnd: 0,
+            overlapping: 0,
+            overLimit: 0,
+          },
           model: 'm',
         }),
       },
@@ -366,7 +377,7 @@ describe('UraController', () => {
       kind: 'autoedited',
       body: 'Longer.',
       suggestions: [added],
-      dropped: 1,
+      dropped: expect.objectContaining({ notShown: 1 }) as unknown,
       headSha: 'a'.repeat(40),
     });
     await expect(

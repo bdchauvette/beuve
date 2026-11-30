@@ -147,7 +147,7 @@ export function createDraftingServices(options: DraftingServicesOptions): Drafti
       outcome: 'autoedited',
       body: parsed.value.body,
       suggestions: checked.suggestions,
-      droppedSuggestions: checked.dropped + parsed.value.malformed,
+      droppedSuggestions: { malformed: parsed.value.malformed, ...checked.dropped },
       model: answered.value.model,
     });
   };

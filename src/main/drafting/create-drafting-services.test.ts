@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { describe } from 'vitest';
 
-import type { UraAnchorView } from '#contract/ipc-contract.ts';
+import type { AutoeditDropsView, UraAnchorView } from '#contract/ipc-contract.ts';
 import { okValueFrom } from '#testing/ok-value-from.ts';
 
 import { test } from '../chat/testing/test.ts';
@@ -18,6 +18,22 @@ function chatRows(db: DatabaseSync): unknown {
 
 async function headOf(services: MainServices, sessionId: string): Promise<string> {
   return okValueFrom(await services.sessions.getReview({ sessionId })).headSha;
+}
+
+function drops(counts: Partial<AutoeditDropsView> = {}): AutoeditDropsView {
+  return {
+    malformed: 0,
+    unknownId: 0,
+    repeatedId: 0,
+    emptyInsertion: 0,
+    tooLarge: 0,
+    notShown: 0,
+    notText: 0,
+    pastEnd: 0,
+    overlapping: 0,
+    overLimit: 0,
+    ...counts,
+  };
 }
 
 function featureLine(): UraAnchorView {
@@ -65,7 +81,7 @@ describe(
           outcome: 'autoedited',
           body: 'Why does `feature` return 1? Name the constant.',
           suggestions: [],
-          droppedSuggestions: 0,
+          droppedSuggestions: drops(),
           model: expect.anything() as unknown,
         },
       });
@@ -112,6 +128,7 @@ describe(
               },
               { path: 'app.rs', startLine: 1, endLine: 1, replacement: 'outside the prompt' },
               { id: 's7', path: 'feature.rs', startLine: 3, endLine: 3, replacement: '}' },
+              { path: 'feature.rs', startLine: 'two' },
             ],
           }),
         ],
@@ -151,7 +168,7 @@ describe(
               replacement: 'const DEFAULT: u8 = 1;',
             },
           ],
-          droppedSuggestions: 2,
+          droppedSuggestions: drops({ malformed: 1, unknownId: 1, notShown: 1 }),
           model: expect.anything() as unknown,
         },
       });
