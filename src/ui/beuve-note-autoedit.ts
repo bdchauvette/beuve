@@ -1,8 +1,10 @@
-import { css, html, LitElement, nothing } from 'lit';
+import { css, html, LitElement } from 'lit';
 import type { TemplateResult } from 'lit';
+import type { PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
 import type {
+  AutoeditDropsView,
   AutoeditSuggestionDraftView,
   AutoeditSuggestionView,
   UraAnchorView,
@@ -13,7 +15,6 @@ import { autoeditedFormFrom } from './autoedited-form-from.ts';
 import type { AutoeditForm } from './autoedited-form-from.ts';
 import type { BeuveSuggestionField } from './beuve-suggestion-field.ts';
 import type { BeuveUraLabelMenu } from './beuve-ura-label-menu.ts';
-import { countNoun } from './count-noun.ts';
 import { buttonStyles } from './primitives/button-styles.ts';
 import type { SuggestionFieldView } from './suggestion-field-view.ts';
 
@@ -38,8 +39,8 @@ export type NoteAutoeditOutcome =
       readonly kind: 'autoedited';
       readonly body: string;
       readonly suggestions: readonly AutoeditSuggestionView[];
-      /** How many suggestions the answer proposed that main left out as invalid. */
-      readonly dropped: number;
+      /** How many suggestions the answer proposed that main left out, by why. */
+      readonly dropped: AutoeditDropsView;
       /** The head the request was made at, which new fields' lines are on. */
       readonly headSha: string;
     }
@@ -64,11 +65,23 @@ export interface SuggestionFieldsReplaceDetail {
   readonly fields: readonly SuggestionFieldView[];
 }
 
+/**
+ * `beuve-note-autoedit-result`, dispatched on the button and bubbling to its form whenever what
+ * the form's result line shows changes: whether a request is running, `dropped` while Undo is
+ * offered after an autoedit, and `error` (empty for none) when the last one failed.
+ * `beuve-note-autoedit-line` shows it.
+ */
+export interface NoteAutoeditResult {
+  readonly isAutoediting: boolean;
+  readonly dropped?: AutoeditDropsView;
+  readonly error: string;
+}
+
 /** The form as it was before an autoedit, and the field keys the autoedit left. */
 interface UndoState {
   readonly before: AutoeditForm;
   readonly keys: readonly string[];
-  readonly dropped: number;
+  readonly dropped: AutoeditDropsView;
 }
 
 /**
@@ -77,41 +90,36 @@ interface UndoState {
  * the end, placed inside the `<form>` whose Title input, Body textarea (found by their
  * `aria-label`), `beuve-ura-label-menu` and `beuve-suggestion-field`s it reads. Enabled while the
  * title or body has text. It asks with a composed `beuve-note-autoedit-request`
- * ({@link NoteAutoeditRequestDetail}) and never calls the bridge; while it waits it shows
- * Autoediting… and a Stop, never a second Cancel beside the form's. The answer only fills the
+ * ({@link NoteAutoeditRequestDetail}) and never calls the bridge; while it waits it offers
+ * Stop, never a second Cancel beside the form's. The answer only fills the
  * form: it replaces the body's text and asks the form's owner to revise and add suggestion
  * fields (`beuve-suggestion-fields-replace`); nothing is staged or saved. Undo autoedit then
  * restores the body and every field as they were, until the reviewer edits the form (types in
  * it, or a field is added or removed) or it closes; a card moving its form in the document
- * keeps it. A failure shows beside the button.
+ * keeps it. Autoediting…, the result, Undo and a failure show on the form's
+ * `beuve-note-autoedit-line` above the row ({@link NoteAutoeditResult}), so the row never
+ * changes: while a request runs, Stop takes ✨ Autoedit's place at its width.
  */
 @customElement('beuve-note-autoedit')
 export class BeuveNoteAutoedit extends LitElement {
   static override styles = [
     buttonStyles,
     css`
+      /*
+       * ✨ Autoedit and Stop share one cell, so the host keeps ✨ Autoedit's width while a request
+       * runs and the row never moves; Autoediting… shows on the form's result line.
+       */
       :host {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--beuve-space-2);
-        min-inline-size: 0;
-      }
-
-      .button,
-      .status {
+        display: inline-grid;
         flex: none;
-        white-space: nowrap;
       }
 
-      .status,
-      .error {
-        font: var(--beuve-font-small);
-        color: var(--beuve-text-muted);
+      .button {
+        grid-area: 1 / 1;
       }
 
-      .error {
-        overflow-wrap: anywhere;
-        color: var(--beuve-danger);
+      .button.hidden {
+        visibility: hidden;
       }
     `,
   ];
@@ -148,10 +156,6 @@ export class BeuveNoteAutoedit extends LitElement {
 
   private readonly onStop = (): void => {
     this.controller?.abort();
-  };
-
-  private readonly onUndo = (): void => {
-    this.undo();
   };
 
   /** The note's anchor; without one the button stays disabled. */
@@ -300,26 +304,13 @@ export class BeuveNoteAutoedit extends LitElement {
     };
   }
 
-  private renderUndo(): TemplateResult | typeof nothing {
-    const { undoState } = this;
-    if (undoState === undefined) {
-      return nothing;
+  /** Keeps focus on the cell when ✨ Autoedit and Stop trade places. */
+  private moveFocus(): void {
+    const focused = this.shadowRoot?.activeElement;
+    if (!(focused instanceof HTMLButtonElement) || !focused.classList.contains('hidden')) {
+      return;
     }
-    return html`<button
-        class="button link"
-        type="button"
-        title="Put the body and suggestions back as they were before the autoedit"
-        @click=${this.onUndo}
-      >
-        Undo autoedit
-      </button>
-      ${
-        undoState.dropped === 0
-          ? nothing
-          : html`<span class="status" role="status"
-              >${countNoun(undoState.dropped, 'invalid suggestion')} left out</span
-            >`
-      }`;
+    this.renderRoot.querySelector<HTMLButtonElement>('.button:not(.hidden)')?.focus();
   }
 
   override connectedCallback(): void {
@@ -424,21 +415,26 @@ export class BeuveNoteAutoedit extends LitElement {
     this.fill(undoState.before);
   }
 
-  override render(): TemplateResult {
-    if (this.isAutoediting) {
-      return html`<span class="status" role="status">Autoediting…</span>
-        <button
-          class="button link"
-          type="button"
-          title="Stop autoediting; the draft stays as it is"
-          @click=${this.onStop}
-        >
-          Stop
-        </button>`;
+  /** Tells the form's result line what to show. */
+  protected override updated(changed: PropertyValues<this>): void {
+    if (changed.has('isAutoediting')) {
+      this.moveFocus();
     }
-    return html`${this.error === '' ? nothing : html`<span class="error" role="alert">${this.error}</span>`}
-      <button
-        class="button"
+    if (!changed.has('undoState') && !changed.has('error') && !changed.has('isAutoediting')) {
+      return;
+    }
+    const detail: NoteAutoeditResult = {
+      isAutoediting: this.isAutoediting,
+      ...(this.undoState !== undefined && { dropped: this.undoState.dropped }),
+      error: this.error,
+    };
+    this.dispatchEvent(new CustomEvent('beuve-note-autoedit-result', { detail, bubbles: true }));
+  }
+
+  override render(): TemplateResult {
+    const { isAutoediting } = this;
+    return html`<button
+        class="button ${isAutoediting ? 'hidden' : ''}"
         type="button"
         title="Autoedit this note: Claude rewrites it for the author from your draft and the diff, and adds or revises suggestions only where the draft asks for a code change"
         ?disabled=${!this.hasText || this.anchor === undefined}
@@ -446,7 +442,14 @@ export class BeuveNoteAutoedit extends LitElement {
       >
         ✨ Autoedit
       </button>
-      ${this.renderUndo()}`;
+      <button
+        class="button ${isAutoediting ? '' : 'hidden'}"
+        type="button"
+        title="Stop autoediting; the draft stays as it is"
+        @click=${this.onStop}
+      >
+        Stop
+      </button>`;
   }
 }
 

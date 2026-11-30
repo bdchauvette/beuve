@@ -17,6 +17,7 @@ import type {
 import type { CommandId, KeyPlatform } from '#contract/command-catalog.ts';
 
 import './beuve-note-autoedit.ts';
+import './beuve-note-autoedit-line.ts';
 import type { SuggestionFieldsReplaceDetail } from './beuve-note-autoedit.ts';
 import './beuve-patch-preview.ts';
 import './beuve-suggestion-field.ts';
@@ -446,7 +447,10 @@ export class BeuveNoteList extends LitElement {
         margin-block-start: var(--beuve-space-1);
       }
 
-      /* As in the composer: fields apart from the body and each other, the actions from the last. */
+      /*
+       * As in the composer: fields apart from the body and each other, the actions from the last,
+       * in one block with the autoedit result line above them.
+       */
       .editor .suggestions {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -1530,22 +1534,25 @@ export class BeuveNoteList extends LitElement {
           ? nothing
           : html`<span class="suggestion-notice" role="status">${this.suggestionNotice}</span>`
       }
-      <div class="row actions">
-        <beuve-note-autoedit
-          .anchor=${item.anchor}
-          .headSha=${item.headSha}
-          .noteKey=${item.id}
-        ></beuve-note-autoedit>
-        <button class="button" type="button" data-action="add-suggestion" data-item-id=${item.id}>
-          Add suggestion
-        </button>
-        <span class="spacer"></span>
-        <button class="button" type="button" title="Cancel (Esc)" data-action="cancel-edit">
-          Cancel
-        </button>
-        <button type="submit" class="button primary" title=${`Save (${this.saveKey()})`}>
-          Save
-        </button>
+      <div>
+        <beuve-note-autoedit-line></beuve-note-autoedit-line>
+        <div class="row actions">
+          <beuve-note-autoedit
+            .anchor=${item.anchor}
+            .headSha=${item.headSha}
+            .noteKey=${item.id}
+          ></beuve-note-autoedit>
+          <button class="button" type="button" data-action="add-suggestion" data-item-id=${item.id}>
+            Add suggestion
+          </button>
+          <span class="spacer"></span>
+          <button class="button" type="button" title="Cancel (Esc)" data-action="cancel-edit">
+            Cancel
+          </button>
+          <button type="submit" class="button primary" title=${`Save (${this.saveKey()})`}>
+            Save
+          </button>
+        </div>
       </div>
     </form>`;
   }

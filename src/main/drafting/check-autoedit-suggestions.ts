@@ -1,4 +1,5 @@
 import type {
+  AutoeditDropsView,
   AutoeditSuggestionDraftView,
   AutoeditSuggestionView,
 } from '#contract/ipc-contract.ts';
@@ -21,11 +22,17 @@ export interface AutoeditSuggestionContext {
   readonly texts: UraHeadTexts;
 }
 
-/** The suggestions an autoedit keeps, and how many it proposed that were left out. */
+/** Why the check left suggestions out: every reason but `malformed`, which the parse counts. */
+export type CheckedAutoeditDrops = Omit<AutoeditDropsView, 'malformed'>;
+
+/** The suggestions an autoedit keeps, and how many it proposed were left out, by why. */
 export interface CheckedAutoeditSuggestions {
   readonly suggestions: readonly AutoeditSuggestionView[];
-  readonly dropped: number;
+  readonly dropped: CheckedAutoeditDrops;
 }
+
+/** A reason the check leaves a suggestion out. */
+type DropReason = keyof CheckedAutoeditDrops;
 
 /** A proposal that passed the checks of its own, with the draft suggestion it revises. */
 interface Candidate {
@@ -35,13 +42,14 @@ interface Candidate {
 
 /**
  * Keeps the suggestions of an ✨ Autoedit answer that are safe to put in the form (ADR 0125,
- * amendment "Autoedit: body and suggestions") and counts the rest as dropped. A suggestion is
- * kept when its `id` is one of the draft's (each revised once) or absent; it is on lines the
- * prompt showed, inside the file at the head (`checkSuggestionRanges`); it is within
- * `uraSuggestionLimits`; and it overlaps no other suggestion the note would have. Revisions are
- * placed first, against every other draft suggestion as it was and as revised, then new ones in
- * order, against the suggestions the note would then have. A draft suggestion the answer leaves out, or whose revision is dropped, stays as it was:
- * an answer can't remove one. A revision that changes nothing is no change. Pure.
+ * amendment "Autoedit: body and suggestions") and counts the rest as dropped, each under the
+ * first check it failed, so the form can say why. A suggestion is kept when its `id` is one of
+ * the draft's (each revised once) or absent; it is on lines the prompt showed, inside the file at
+ * the head (`checkSuggestionRanges`); it is within `uraSuggestionLimits`; and it overlaps no other
+ * suggestion the note would have. Revisions are placed first, against every other draft
+ * suggestion as it was and as revised, then new ones in order, against the suggestions the note
+ * would then have. A draft suggestion the answer leaves out, or whose revision is dropped, stays
+ * as it was: an answer can't remove one. A revision that changes nothing is no change. Pure.
  */
 export function checkAutoeditSuggestions(
   proposed: readonly ProposedSuggestion[],
@@ -54,13 +62,27 @@ export function checkAutoeditSuggestions(
   );
   const revised = new Set<string>();
   const candidates: Candidate[] = [];
-  let dropped = 0;
+  const dropped: Record<DropReason, number> = {
+    unknownId: 0,
+    repeatedId: 0,
+    emptyInsertion: 0,
+    tooLarge: 0,
+    notShown: 0,
+    notText: 0,
+    pastEnd: 0,
+    overlapping: 0,
+    overLimit: 0,
+  };
   for (const suggestion of proposed) {
     let revises: AutoeditSuggestionDraftView | undefined;
     if (suggestion.id !== undefined) {
       revises = byId.get(suggestion.id);
-      if (revises === undefined || revised.has(revises.key)) {
-        dropped += 1;
+      if (revises === undefined) {
+        dropped.unknownId += 1;
+        continue;
+      }
+      if (revised.has(revises.key)) {
+        dropped.repeatedId += 1;
         continue;
       }
       revised.add(revises.key);
@@ -68,8 +90,9 @@ export function checkAutoeditSuggestions(
     if (revises !== undefined && isSameSuggestion(revises, suggestion)) {
       continue;
     }
-    if (!isAcceptable(suggestion, context)) {
-      dropped += 1;
+    const rejection = rejectionOf(suggestion, context);
+    if (rejection !== undefined) {
+      dropped[rejection] += 1;
       continue;
     }
     candidates.push({ suggestion, ...(revises !== undefined && { revises }) });
@@ -80,7 +103,7 @@ export function checkAutoeditSuggestions(
   for (const { suggestion, revises } of revisions) {
     const others = context.existing.filter((existing) => existing.key !== revises?.key);
     if ([...others, ...placed].some((lines) => isOverlapping(lines, suggestion))) {
-      dropped += 1;
+      dropped.overlapping += 1;
       continue;
     }
     placed.push(suggestion);
@@ -91,12 +114,12 @@ export function checkAutoeditSuggestions(
   const replaced = new Set(kept.map((suggestion) => suggestion.key));
   const unrevised = context.existing.filter((suggestion) => !replaced.has(suggestion.key));
   for (const { suggestion } of additions) {
-    const taken = [...unrevised, ...placed];
-    if (
-      count >= uraSuggestionLimits.maxSuggestions ||
-      taken.some((lines) => isOverlapping(lines, suggestion))
-    ) {
-      dropped += 1;
+    if (count >= uraSuggestionLimits.maxSuggestions) {
+      dropped.overLimit += 1;
+      continue;
+    }
+    if ([...unrevised, ...placed].some((lines) => isOverlapping(lines, suggestion))) {
+      dropped.overlapping += 1;
       continue;
     }
     count += 1;
@@ -121,23 +144,35 @@ function isSameSuggestion(
   );
 }
 
-/** The checks a suggestion passes on its own: shown lines, the file at the head, the limits. */
-function isAcceptable(suggestion: ProposedSuggestion, context: AutoeditSuggestionContext): boolean {
+/**
+ * The first check a suggestion fails on its own (the limits, shown lines, the file at the head),
+ * or `undefined` when it passes them all.
+ */
+function rejectionOf(
+  suggestion: ProposedSuggestion,
+  context: AutoeditSuggestionContext,
+): DropReason | undefined {
   const { startLine, endLine, replacement } = suggestion;
-  const isInsertion = endLine === startLine - 1;
-  if (isInsertion && replacement === '') {
-    return false;
+  if (replacement === '' && endLine === startLine - 1) {
+    return 'emptyInsertion';
   }
-  if (
-    new TextEncoder().encode(replacement).length > uraSuggestionLimits.maxReplacementBytes ||
-    !isShown(suggestion, context.shownLines)
-  ) {
-    return false;
+  if (new TextEncoder().encode(replacement).length > uraSuggestionLimits.maxReplacementBytes) {
+    return 'tooLarge';
   }
-  return checkSuggestionRanges(
+  if (!isShown(suggestion, context.shownLines)) {
+    return 'notShown';
+  }
+  if (context.texts.get(context.headSha)?.get(suggestion.path) === undefined) {
+    return 'notText';
+  }
+  const ranges = checkSuggestionRanges(
     { headSha: context.headSha, suggestions: [suggestion] },
     context.texts,
-  ).ok;
+  );
+  if (!ranges.ok) {
+    return 'pastEnd';
+  }
+  return undefined;
 }
 
 /**

@@ -10,6 +10,7 @@ import type {
 } from '#contract/ipc-contract.ts';
 
 import './beuve-note-autoedit.ts';
+import './beuve-note-autoedit-line.ts';
 import './beuve-suggestion-field.ts';
 import type { BeuveSuggestionField } from './beuve-suggestion-field.ts';
 import type { SuggestionFieldView } from './suggestion-field-view.ts';
@@ -142,7 +143,11 @@ export class BeuveUraComposer extends LitElement {
         outline: none;
       }
 
-      /* Fields stand apart from the body and from each other, and the actions from the last one. */
+      /*
+       * Fields stand apart from the body and from each other, and the actions from the last one;
+       * the actions share a block with the autoedit result line above them, which takes no room
+       * while empty.
+       */
       .suggestions {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -369,26 +374,31 @@ export class BeuveUraComposer extends LitElement {
               )}
             </div>`
       }
-      <div class="row actions">
-        <beuve-note-autoedit
-          .anchor=${this.anchor}
-          .headSha=${this.headSha}
-          .noteKey=${this.noteKey}
-        ></beuve-note-autoedit>
-        <button class="button" type="button" @click=${this.onAddSuggestion}>Add suggestion</button>
-        <span class="spacer"></span>
-        ${this.error === '' ? nothing : html`<span class="error" role="alert">${this.error}</span>`}
-        <button class="button" type="button" title="Cancel (Esc)" @click=${this.onCancel}>
-          Cancel
-        </button>
-        <button
-          type="submit"
-          class="button primary"
-          title="${labels.idle} (${keyPlatformOf(navigator.platform) === 'mac' ? '⌘↩' : 'Ctrl+Enter'})"
-          ?disabled=${this.saving}
-        >
-          ${this.saving ? labels.saving : labels.idle}
-        </button>
+      <div>
+        <beuve-note-autoedit-line></beuve-note-autoedit-line>
+        <div class="row actions">
+          <beuve-note-autoedit
+            .anchor=${this.anchor}
+            .headSha=${this.headSha}
+            .noteKey=${this.noteKey}
+          ></beuve-note-autoedit>
+          <button class="button" type="button" @click=${this.onAddSuggestion}>
+            Add suggestion
+          </button>
+          <span class="spacer"></span>
+          ${this.error === '' ? nothing : html`<span class="error" role="alert">${this.error}</span>`}
+          <button class="button" type="button" title="Cancel (Esc)" @click=${this.onCancel}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="button primary"
+            title="${labels.idle} (${keyPlatformOf(navigator.platform) === 'mac' ? '⌘↩' : 'Ctrl+Enter'})"
+            ?disabled=${this.saving}
+          >
+            ${this.saving ? labels.saving : labels.idle}
+          </button>
+        </div>
       </div>
       ${this.emoji.render()}
     </form>`;
