@@ -13,7 +13,18 @@ const typeRoles = ['title', 'heading', 'body', 'small', 'caption', 'mono'] as co
 
 /** Semantic color tokens shown as swatches, by group. */
 const swatches: readonly (readonly [string, readonly string[]])[] = [
-  ['Surfaces', ['bg', 'surface', 'surface-sunken', 'surface-hover', 'surface-pressed', 'code-bg']],
+  [
+    'Surfaces',
+    [
+      'bg',
+      'surface',
+      'surface-sunken',
+      'surface-hover',
+      'surface-pressed',
+      'code-bg',
+      'code-header-bg',
+    ],
+  ],
   ['Lines and text', ['border', 'border-strong', 'text', 'text-muted', 'text-faint']],
   [
     'Accent and status',

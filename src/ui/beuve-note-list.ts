@@ -21,8 +21,13 @@ import './beuve-note-autoedit-line.ts';
 import type { SuggestionFieldsReplaceDetail } from './beuve-note-autoedit.ts';
 import './beuve-patch-preview.ts';
 import './beuve-suggestion-field.ts';
-import type { BeuveSuggestionField, SuggestionFieldKeyDetail } from './beuve-suggestion-field.ts';
+import type {
+  BeuveSuggestionField,
+  SuggestionFieldKeyDetail,
+  SuggestionFieldMoveDetail,
+} from './beuve-suggestion-field.ts';
 import { suggestionFieldsFrom } from './suggestion-fields-from.ts';
+import { suggestionFieldsAfterMove } from './suggestion-fields-after-move.ts';
 import type { SuggestionFieldView, SuggestionLines } from './suggestion-field-view.ts';
 import { withSuggestionField } from './with-suggestion-field.ts';
 import { ActionDelegation } from './action-delegation.ts';
@@ -650,6 +655,12 @@ export class BeuveNoteList extends LitElement {
     this.editingSuggestions = this.editingSuggestions.filter((field) => field.key !== key);
   };
 
+  /** A field dragged, or stepped from its handle, to a new place among the editor's fields. */
+  private readonly onFieldMove = (event: CustomEvent<SuggestionFieldMoveDetail>): void => {
+    event.stopPropagation();
+    this.editingSuggestions = suggestionFieldsAfterMove(this.editingSuggestions, event.detail.move);
+  };
+
   /** ✨ Autoedit, or its undo, revised the editor's fields (ADR 0125). */
   private readonly onFieldsReplace = (event: CustomEvent<SuggestionFieldsReplaceDetail>): void => {
     event.stopPropagation();
@@ -775,6 +786,7 @@ export class BeuveNoteList extends LitElement {
     this.addEventListener('keydown', this.onKeyDown);
     this.addEventListener('beuve-ura-label-change', this.onLabelChange as EventListener);
     this.addEventListener('beuve-suggestion-field-remove', this.onFieldRemove as EventListener);
+    this.addEventListener('beuve-suggestion-field-move', this.onFieldMove as EventListener);
     this.addEventListener('beuve-suggestion-fields-replace', this.onFieldsReplace as EventListener);
     this.addEventListener('beuve-suggestion-field-save', this.onFieldSave);
     this.addEventListener('beuve-suggestion-field-cancel', this.onFieldCancel);

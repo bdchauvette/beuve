@@ -1109,6 +1109,13 @@ const entries = Object.freeze([
     handler: 'window',
   },
   {
+    id: 'suggestion-move',
+    title: 'Move a Suggestion Up or Down from Its Handle',
+    inPlace: { area: 'Review notes', keys: ['Alt+Up', 'Alt+Down'] },
+    windows: ['main'],
+    handler: 'window',
+  },
+  {
     id: 'reload-review',
     title: 'Reload Review',
     menu: { menu: 'file', group: 1 },

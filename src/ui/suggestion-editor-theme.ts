@@ -1,9 +1,9 @@
 import { EditorView } from '@codemirror/view';
 
 /**
- * A suggestion field's look (ADR 0162), only `--beuve-*` tokens and logical properties: code on the
- * code background in the code font, bordered as the note's body is, with the accent border while
- * focused. It overrides every visible value of CodeMirror's base theme (the focus outline, the
+ * A suggestion field's look (ADR 0162), only `--beuve-*` tokens and logical properties: code in the
+ * code font, on the field's box, which draws the code background and the border (the accent one
+ * while anything in the box has focus) around its header strip and the editor alike. It overrides every visible value of CodeMirror's base theme (the focus outline, the
  * scroller's font and line height, the content and line padding, the caret, the selection, special
  * characters), whose literal colors and lengths are CSS that no lint sees. The base theme's
  * `&light` rules weigh as much as these, which come later; beuve declares no dark theme, so its
@@ -15,16 +15,11 @@ export const suggestionEditorTheme = EditorView.theme({
   '&': {
     boxSizing: 'border-box',
     maxBlockSize: 'var(--beuve-size-note-editor-max)',
-    borderWidth: 'var(--beuve-border-width)',
-    borderStyle: 'solid',
-    borderColor: 'var(--beuve-border)',
-    borderRadius: 'var(--beuve-radius-small)',
-    backgroundColor: 'var(--beuve-code-bg)',
+    backgroundColor: 'transparent',
     color: 'var(--beuve-code-text)',
     fontSize: 'var(--beuve-font-size-code)',
   },
   '&.cm-focused': {
-    borderColor: 'var(--beuve-accent)',
     outline: 'none',
   },
   '.cm-scroller': {

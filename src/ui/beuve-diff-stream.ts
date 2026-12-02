@@ -30,7 +30,10 @@ import type { ImageLoader } from './rich-view/beuve-rich-view.ts';
 import type { BeuveFindBar, FindQueryDetail, FindStepDetail } from './beuve-find-bar.ts';
 import type { DiffToggleDetail, SideLines } from './beuve-file-card.ts';
 import type { ComposerState, FilePairLoader, NoteEditDetail } from './beuve-file-card.ts';
-import type { SuggestionFieldKeyDetail } from './beuve-suggestion-field.ts';
+import type {
+  SuggestionFieldKeyDetail,
+  SuggestionFieldMoveDetail,
+} from './beuve-suggestion-field.ts';
 import type { SuggestionFieldsReplaceDetail } from './beuve-note-autoedit.ts';
 import type { BeuveUraComposer, UraDraft } from './beuve-ura-composer.ts';
 import { noteEditFrom } from './note-edit-from.ts';
@@ -59,6 +62,7 @@ import { suggestionTargetFrom } from './suggestion-target-from.ts';
 import { stagedNoteAt } from './staged-note-at.ts';
 import { isOutsideHunks } from './is-outside-hunks.ts';
 import type { SuggestionFieldView, SuggestionLines } from './suggestion-field-view.ts';
+import { suggestionFieldsAfterMove } from './suggestion-fields-after-move.ts';
 import { withSuggestionField } from './with-suggestion-field.ts';
 import type { PeekState } from './peek-state.ts';
 import { stepReviewPositionSkipping } from './step-review-position-skipping.ts';
@@ -435,6 +439,20 @@ export class BeuveDiffStream extends LitElement {
     };
   };
 
+  /** A field dragged, or stepped from its handle, to a new place among the composer's fields. */
+  private readonly onFieldMove = (event: CustomEvent<SuggestionFieldMoveDetail>): void => {
+    const { composer } = this;
+    const { move } = event.detail;
+    if (composer?.suggestions.some((field) => field.key === move.key) !== true) {
+      return;
+    }
+    event.stopPropagation();
+    this.composer = {
+      ...composer,
+      suggestions: suggestionFieldsAfterMove(composer.suggestions, move),
+    };
+  };
+
   /** ✨ Autoedit, or its undo, revised the composer's fields (ADR 0125). */
   private readonly onFieldsReplace = (event: CustomEvent<SuggestionFieldsReplaceDetail>): void => {
     const { composer } = this;
@@ -694,6 +712,7 @@ export class BeuveDiffStream extends LitElement {
     this.addEventListener('beuve-ura-compose-cancel', this.onComposeCancel);
     this.addEventListener('beuve-suggestion-add', this.onSuggestionAdd);
     this.addEventListener('beuve-suggestion-field-remove', this.onFieldRemove as EventListener);
+    this.addEventListener('beuve-suggestion-field-move', this.onFieldMove as EventListener);
     this.addEventListener('beuve-suggestion-fields-replace', this.onFieldsReplace as EventListener);
     this.addEventListener('beuve-note-add', this.onNoteAdd as EventListener);
     this.addEventListener('beuve-note-edit', this.onNoteEdit as EventListener);

@@ -3,7 +3,7 @@ import type { TemplateResult } from 'lit';
 
 /**
  * The glyphs of icon-only controls (the review header's display controls, the Files tab's layout, a note's Blocking, the
- * queue's Refresh and the titlebar's Reload) and of the status bar (its branches, the language
+ * queue's Refresh, the titlebar's Reload and a suggestion field's drag handle) and of the status bar (its branches, the language
  * servers and the GitHub account): 14px outlines that
  * follow the text color.
  */
@@ -22,7 +22,8 @@ export type DisplayIconName =
   | 'refresh'
   | 'branch'
   | 'braces'
-  | 'account';
+  | 'account'
+  | 'grip';
 
 /** One header glyph, hidden from assistive technology (the button carries the label). */
 export function displayIcon(name: DisplayIconName): TemplateResult {
@@ -54,5 +55,6 @@ const shapes: Readonly<Record<DisplayIconName, TemplateResult>> = {
   account: svg`<circle cx="8" cy="5.5" r="2.5" /><path d="M3 13.5c.8-2.4 2.7-3.5 5-3.5s4.2 1.1 5 3.5" />`,
   branch: svg`<circle cx="5" cy="3.5" r="1.5" /><circle cx="5" cy="12.5" r="1.5" /><circle cx="11" cy="4.5" r="1.5" /><path d="M5 5v6M11 6v.5A3 3 0 0 1 8 9.5H5" />`,
   refresh: svg`<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" />`,
+  grip: svg`<path d="M6 3.5h.01M10 3.5h.01M6 8h.01M10 8h.01M6 12.5h.01M10 12.5h.01" stroke-width="2.5" />`,
   blocking: svg`<path d="M5.6 2h4.8L14 5.6v4.8L10.4 14H5.6L2 10.4V5.6Z" /><path d="M8 5v3.5M8 11h.01" />`,
 };
