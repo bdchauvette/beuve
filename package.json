@@ -108,5 +108,8 @@
     "esbuild@0.28.2": true,
     "electron-winstaller@5.4.0": true,
     "node-pty@1.1.0": true
+  },
+  "overrides": {
+    "tar": "8.0.5"
   }
 }
