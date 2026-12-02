@@ -7,12 +7,17 @@ import type { UraAnchorView, UraSuggestionDraftView } from '#contract/ipc-contra
 import type * as SuggestionEditorModule from './create-suggestion-editor.ts';
 import type { SuggestionEditor } from './create-suggestion-editor.ts';
 import { describeSuggestionLines } from './describe-suggestion-lines.ts';
+import { displayIcon } from './display-icon.ts';
 import { formatControlStyles } from './format-control-styles.ts';
+import { inPlaceShortcutOf } from './in-place-shortcut-of.ts';
 import { isOnNoteLines } from './is-on-note-lines.ts';
+import { keyPlatformOf } from './key-platform-of.ts';
 import { loadTokenMarks } from './load-token-marks.ts';
 import { pathText } from './path-text.ts';
 import { buttonStyles } from './primitives/button-styles.ts';
 import type { SuggestionFieldView } from './suggestion-field-view.ts';
+import type { SuggestionFieldMove } from './suggestion-fields-after-move.ts';
+import { withShortcut } from './with-shortcut.ts';
 
 /**
  * `beuve-suggestion-lines`: a field asks for the text its lines have at a head, to start from it.
@@ -31,19 +36,34 @@ export interface SuggestionFieldKeyDetail {
   readonly key: string;
 }
 
+/**
+ * `beuve-suggestion-field-move`: the reviewer moved a field, a step from its handle or by dropping
+ * it beside another of the same list. The list's owner reorders its fields
+ * (`suggestionFieldsAfterMove`).
+ */
+export interface SuggestionFieldMoveDetail {
+  readonly move: SuggestionFieldMove;
+}
+
 /** Where the field is: reading its lines, loading its editor, editing, or unable to read them. */
 type Phase = 'reading' | 'opening' | 'ready';
 
 /**
- * One suggestion of a note (ADR 0162): a header naming its `path:Lstart–end`, unless those are
- * the note's own {@link anchor} lines (with why it is outdated, if it is) and Remove, over a CodeMirror field (`createSuggestionEditor`, a lazy chunk)
- * highlighted by beuve's own highlighter (`loadTokenMarks`). A field without a `replacement`
- * starts from the current text of its lines, which it asks its container for
- * (`beuve-suggestion-lines`). The text is the field's own until {@link draft} reads it; a field
- * moved out of the document and back keeps it. Its editor is contenteditable, so it reports
- * `text-focus` as every text field does. Presentational: emits `beuve-suggestion-field-remove`,
- * `beuve-suggestion-field-save` (⌘/Ctrl+Return), `beuve-suggestion-field-cancel` (Escape) and
- * `beuve-suggestion-field-edit` (its text changed after it opened, which ends an autoedit's undo).
+ * One suggestion of a note (ADR 0162 and its amendment "Header strip and reordering"): one
+ * bordered box, a header strip over a CodeMirror field (`createSuggestionEditor`, a lazy chunk)
+ * highlighted by beuve's own highlighter (`loadTokenMarks`). The strip holds a drag handle, the
+ * field's `path:Lstart–end` ("These lines" on the note's own {@link anchor} lines), why it is
+ * outdated if it is, and Remove (×); focus anywhere in the box outlines it. The strip drags the
+ * field among its siblings under a private drag type, showing a bar where it would land, and ⌥↑/⌥↓
+ * on the strip move it a step (in-place keys, `suggestion-move`); either asks the list's owner
+ * with `beuve-suggestion-field-move`. A field without a `replacement` starts from the current text
+ * of its lines, which it asks its container for (`beuve-suggestion-lines`). The text is the
+ * field's own until {@link draft} reads it; a field moved out of the document and back keeps it,
+ * and one moved within it (a reorder) keeps its editor. Its editor is contenteditable, so it
+ * reports `text-focus` as every text field does. Presentational: also emits
+ * `beuve-suggestion-field-remove`, `beuve-suggestion-field-save` (⌘/Ctrl+Return),
+ * `beuve-suggestion-field-cancel` (Escape) and `beuve-suggestion-field-edit` (its text changed
+ * after it opened, which ends an autoedit's undo).
  */
 @customElement('beuve-suggestion-field')
 export class BeuveSuggestionField extends LitElement {
@@ -52,18 +72,90 @@ export class BeuveSuggestionField extends LitElement {
     formatControlStyles,
     css`
       :host {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--beuve-space-0-5);
+        display: block;
       }
 
-      .head {
+      /* One box: the strip, then the code, inside one border that focus outlines whole. */
+      .box {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        border: var(--beuve-border-width) solid var(--beuve-border);
+        border-radius: var(--beuve-radius-small);
+        background: var(--beuve-code-bg);
+      }
+
+      .box:focus-within {
+        border-color: var(--beuve-accent);
+      }
+
+      .box.dragging {
+        opacity: 0.5;
+      }
+
+      /*
+       * Where a dragged field lands: a bar in the gap before or after this one, as the notes list
+       * draws it (ADR 0144). Both forms part their fields by --beuve-space-3.
+       */
+      .box.drop-before::before,
+      .box.drop-after::after {
+        content: '';
+        position: absolute;
+        inset-inline: calc(-1 * var(--beuve-border-width));
+        block-size: var(--beuve-border-width-thick);
+        border-radius: var(--beuve-radius-small);
+        background: var(--beuve-accent);
+        pointer-events: none;
+      }
+
+      .box.drop-before::before {
+        inset-block-start: calc(
+          -0.5 *
+            (var(--beuve-space-3) + var(--beuve-border-width-thick)) - var(--beuve-border-width)
+        );
+      }
+
+      .box.drop-after::after {
+        inset-block-end: calc(
+          -0.5 *
+            (var(--beuve-space-3) + var(--beuve-border-width-thick)) - var(--beuve-border-width)
+        );
+      }
+
+      /* The first field sits --beuve-space-2 under the note's body in both forms. */
+      :host(:first-child) .box.drop-before::before {
+        inset-block-start: calc(
+          -0.5 *
+            (var(--beuve-space-2) + var(--beuve-border-width-thick)) - var(--beuve-border-width)
+        );
+      }
+
+      .strip {
         display: flex;
         align-items: center;
-        gap: var(--beuve-space-2);
+        gap: var(--beuve-space-1);
         min-inline-size: 0;
+        padding-inline: var(--beuve-space-0-5);
+        border-block-end: var(--beuve-border-width) solid var(--beuve-border);
+        border-start-start-radius: calc(var(--beuve-radius-small) - var(--beuve-border-width));
+        border-start-end-radius: calc(var(--beuve-radius-small) - var(--beuve-border-width));
+        background: var(--beuve-code-header-bg);
         font: var(--beuve-font-small);
         color: var(--beuve-text-muted);
+        cursor: grab;
+      }
+
+      .strip > .button {
+        flex: none;
+      }
+
+      .grip {
+        cursor: grab;
+      }
+
+      .grip svg {
+        inline-size: var(--beuve-size-icon-small);
+        block-size: var(--beuve-size-icon-small);
       }
 
       .where {
@@ -75,30 +167,25 @@ export class BeuveSuggestionField extends LitElement {
         font-size: var(--beuve-font-size-caption);
       }
 
-      .outdated,
-      .notice {
+      .outdated {
         flex: none;
-      }
-
-      .notice {
-        color: var(--beuve-danger);
+        font-size: var(--beuve-font-size-caption);
+        color: var(--beuve-warn);
       }
 
       .spacer {
         flex: 1;
       }
 
-      .head > .button {
-        flex: none;
-      }
-
+      .notice,
       .status {
         padding: var(--beuve-space-1) var(--beuve-space-2);
-        border: var(--beuve-border-width) solid var(--beuve-border);
-        border-radius: var(--beuve-radius-small);
-        background: var(--beuve-code-bg);
         font: var(--beuve-font-small);
         color: var(--beuve-text-muted);
+      }
+
+      .notice {
+        color: var(--beuve-danger);
       }
     `,
   ];
@@ -115,6 +202,103 @@ export class BeuveSuggestionField extends LitElement {
     this.emit('beuve-suggestion-field-remove');
   };
 
+  /** ⌥↑/⌥↓ on the strip move the field a step; CodeMirror never sees them (ADR 0068). */
+  private readonly onStripKeyDown = (event: KeyboardEvent): void => {
+    const step = ({ ArrowUp: -1, ArrowDown: 1 } as const)[event.key];
+    if (step === undefined || !event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    event.preventDefault();
+    const key = this.field?.key;
+    if (key === undefined) {
+      return;
+    }
+    this.emitMove({ kind: 'step', key, step });
+    // A reorder may move this field in the document, which takes the focus from its handle.
+    requestAnimationFrame(() => {
+      this.renderRoot.querySelector<HTMLButtonElement>('.grip')?.focus();
+    });
+  };
+
+  private readonly onDragStart = (event: DragEvent): void => {
+    event.stopPropagation();
+    const key = this.field?.key;
+    const box = this.renderRoot.querySelector('.box');
+    if (box === null || key === undefined || event.dataTransfer === null) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(dragType, key);
+    const rect = box.getBoundingClientRect();
+    event.dataTransfer.setDragImage(box, event.clientX - rect.left, event.clientY - rect.top);
+    drag.source = this;
+    this.isDragging = true;
+  };
+
+  private readonly onDragEnd = (event: DragEvent): void => {
+    event.stopPropagation();
+    this.isDragging = false;
+    if (drag.source === this) {
+      drag.source = undefined;
+    }
+    drag.target?.clearDrop();
+  };
+
+  /** Over a sibling field, the bar shows on the nearer side of it; anything else isn't taken. */
+  private readonly onDragOver = (event: DragEvent): void => {
+    const { source } = drag;
+    if (
+      source === undefined ||
+      event.dataTransfer?.types.includes(dragType) !== true ||
+      source.parentElement !== this.parentElement
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    if (source === this) {
+      this.clearDrop();
+      return;
+    }
+    const box = event.currentTarget as Element;
+    const rect = box.getBoundingClientRect();
+    let side: DropSide = 'after';
+    if (event.clientY < rect.top + rect.height / 2) {
+      side = 'before';
+    }
+    if (drag.target !== this) {
+      drag.target?.clearDrop();
+      drag.target = this;
+    }
+    this.dropSide = side;
+  };
+
+  private readonly onDragLeave = (event: DragEvent): void => {
+    const box = event.currentTarget as Element;
+    if (!(event.relatedTarget instanceof Node) || !box.contains(event.relatedTarget)) {
+      this.clearDrop();
+    }
+  };
+
+  private readonly onDrop = (event: DragEvent): void => {
+    const { source } = drag;
+    if (source === undefined || event.dataTransfer?.types.includes(dragType) !== true) {
+      return;
+    }
+    const side = this.dropSide;
+    const targetKey = this.field?.key;
+    event.preventDefault();
+    event.stopPropagation();
+    this.clearDrop();
+    const key = source.field?.key;
+    if (side === undefined || key === undefined || targetKey === undefined || source === this) {
+      return;
+    }
+    this.emitMove({ kind: 'beside', key, targetKey, side });
+  };
+
   /** The suggestion this field shows; its `key` must not change while the field lives. */
   @property({ attribute: false }) accessor field: SuggestionFieldView | undefined;
   /** The note's anchor: a field on exactly its lines doesn't name them again. */
@@ -123,6 +307,10 @@ export class BeuveSuggestionField extends LitElement {
   @state() accessor phase: Phase = 'opening';
   /** Why the field started empty, when its lines couldn't be read. */
   @state() accessor notice = '';
+  /** Whether this field is being dragged. */
+  @state() accessor isDragging = false;
+  /** Where a field dragged over this one would land; absent while none is. */
+  @state() accessor dropSide: DropSide | undefined;
 
   /** Reads the field's starting text if it has none, then builds its editor. */
   private async open(): Promise<void> {
@@ -223,6 +411,13 @@ export class BeuveSuggestionField extends LitElement {
     });
   }
 
+  private emitMove(move: SuggestionFieldMove): void {
+    const detail: SuggestionFieldMoveDetail = { move };
+    this.dispatchEvent(
+      new CustomEvent('beuve-suggestion-field-move', { detail, bubbles: true, composed: true }),
+    );
+  }
+
   private emit(name: string): void {
     const key = this.field?.key;
     if (key === undefined) {
@@ -230,6 +425,14 @@ export class BeuveSuggestionField extends LitElement {
     }
     const detail: SuggestionFieldKeyDetail = { key };
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+  }
+
+  /** Takes the drop bar away. */
+  clearDrop(): void {
+    this.dropSide = undefined;
+    if (drag.target === this) {
+      drag.target = undefined;
+    }
   }
 
   /** The suggestion as the note will carry it; `undefined` while its lines are still being read. */
@@ -260,17 +463,25 @@ export class BeuveSuggestionField extends LitElement {
     }
   }
 
-  /** CodeMirror is torn down outside the document; its text stays for when the field is back. */
+  /**
+   * CodeMirror is torn down outside the document; its text stays for when the field is back. A
+   * field moved within the document (its list reordered) is back before the microtask, and keeps
+   * its editor, undo history included.
+   */
   override disconnectedCallback(): void {
     // eslint-disable-next-line wc/guard-super-call -- LitElement implements it.
     super.disconnectedCallback();
-    if (this.editor === undefined) {
-      return;
-    }
-    this.text = this.editor.text();
-    this.editor.destroy();
-    this.editor = undefined;
-    this.phase = 'opening';
+    this.isDragging = false;
+    this.clearDrop();
+    queueMicrotask(() => {
+      if (this.isConnected || this.editor === undefined) {
+        return;
+      }
+      this.text = this.editor.text();
+      this.editor.destroy();
+      this.editor = undefined;
+      this.phase = 'opening';
+    });
   }
 
   override render(): TemplateResult {
@@ -279,24 +490,49 @@ export class BeuveSuggestionField extends LitElement {
       return html``;
     }
     const labels = describeSuggestionLines(field);
-    return html`<div class="head">
+    const classes = ['box', this.isDragging && 'dragging', this.dropSide && `drop-${this.dropSide}`]
+      .filter((name) => typeof name === 'string')
+      .join(' ');
+    return html`<div
+      class=${classes}
+      @dragover=${this.onDragOver}
+      @dragleave=${this.onDragLeave}
+      @drop=${this.onDrop}
+    >
+      <div
+        class="strip"
+        draggable="true"
+        @dragstart=${this.onDragStart}
+        @dragend=${this.onDragEnd}
+        @keydown=${this.onStripKeyDown}
+      >
+        <button
+          class="button icon small grip"
+          type="button"
+          aria-label=${`Move ${labels.phrase}`}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          title=${withShortcut({ label: 'Drag to move', shortcut: moveKeys() })}
+        >
+          ${displayIcon('grip')}
+        </button>
         ${
           isOnNoteLines(field, this.anchor)
-            ? nothing
+            ? html`<span class="where">These lines</span>`
             : html`<span class="where" title=${labels.heading}>${pathText(labels.heading)}</span>`
         }
         ${field.outdated === undefined ? nothing : html`<span class="outdated">${field.outdated}</span>`}
-        ${this.notice === '' ? nothing : html`<span class="notice" role="alert">${this.notice}</span>`}
         <span class="spacer"></span>
         <button
-          class="button small quiet"
+          class="button icon small"
           type="button"
-          aria-label=${`Remove ${labels.name}`}
+          aria-label=${`Remove ${labels.phrase}`}
+          title="Remove"
           @click=${this.onRemove}
         >
-          Remove
+          ×
         </button>
       </div>
+      ${this.notice === '' ? nothing : html`<div class="notice" role="alert">${this.notice}</div>`}
       ${
         this.phase === 'ready'
           ? nothing
@@ -304,7 +540,8 @@ export class BeuveSuggestionField extends LitElement {
               ${this.phase === 'reading' ? 'Reading the lines…' : 'Opening…'}
             </div>`
       }
-      <div class="editor"></div>`;
+      <div class="editor"></div>
+    </div>`;
   }
 
   protected override updated(): void {
@@ -312,9 +549,28 @@ export class BeuveSuggestionField extends LitElement {
   }
 }
 
+/** Which side of a field a dragged one lands on. */
+type DropSide = 'before' | 'after';
+
+/** The drag data's type: the dragged field's key, which no text field and no notes list takes. */
+const dragType = 'application/x-beuve-suggestion-field';
+
+/** The field being dragged, and the one showing where it would land, while a drag runs. */
+interface FieldDrag {
+  source: BeuveSuggestionField | undefined;
+  target: BeuveSuggestionField | undefined;
+}
+
+const drag: FieldDrag = { source: undefined, target: undefined };
+
 const shared: { module: Promise<typeof SuggestionEditorModule> | undefined } = {
   module: undefined,
 };
+
+/** `⌥↑ ⌥↓` or `Alt+↑ Alt+↓`, from the catalog, for the handle's tooltip. */
+function moveKeys(): string {
+  return inPlaceShortcutOf('suggestion-move', keyPlatformOf(navigator.platform));
+}
 
 /** CodeMirror and the field's setup, a lazy chunk loaded by the first suggestion field. */
 async function loadEditorModule(): Promise<typeof SuggestionEditorModule> {

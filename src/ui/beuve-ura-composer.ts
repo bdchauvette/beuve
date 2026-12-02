@@ -48,8 +48,9 @@ export type UraDraftText = Omit<UraDraft, 'suggestions'>;
  * the title or ⌘/Ctrl+Enter anywhere saves, Escape cancels. Both fields complete `:shortcode:` emoji
  * (ADR 0145), whose open list takes Enter and Escape first.
  * The note's suggestions are fields under the body (ADR 0162), which the owner lists in
- * {@link suggestions}; Add suggestion asks for one more (`beuve-suggestion-add`) and a field's
- * Remove asks for one fewer (`beuve-suggestion-field-remove`). ⌘/Ctrl+Return in a field saves and
+ * {@link suggestions}; Add suggestion asks for one more (`beuve-suggestion-add`), a field's
+ * Remove asks for one fewer (`beuve-suggestion-field-remove`) and dragging a field, or ⌥↑/⌥↓ on its
+ * strip, for a new order (`beuve-suggestion-field-move`). ⌘/Ctrl+Return in a field saves and
  * Escape cancels, as anywhere in the composer. Keys typed here never reach the diff stream's or
  * the shell's shortcuts. Given a staged note's {@link draft}, it opens with that note's text and
  * saves it instead (ADR 0129). Emits `beuve-ura-compose-submit` with a {@link UraDraft} and

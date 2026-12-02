@@ -357,6 +357,11 @@
   /* Code surfaces; syntax-palettes.ts repeats these steps as hex for the highlighter (ADR 0119). */
   --beuve-code-bg: light-dark(var(--beuve-scale-gray-2), var(--beuve-scale-gray-1));
   --beuve-code-text: var(--beuve-scale-gray-12);
+  /*
+   * A header strip over code (a suggestion field's, ADR 0162): gray 3 over gray 2 in light, gray 4
+   * over gray 1 in dark, where gray 3 barely parts from the code background.
+   */
+  --beuve-code-header-bg: light-dark(var(--beuve-scale-gray-3), var(--beuve-scale-gray-4));
   /* Other occurrences of the selected text (ADR 0126): a neutral tint, fainter than the selection. */
   --beuve-code-selection-match: var(--beuve-scale-gray-a6);
   /* Selected terminal text, purple like selected diff lines; xterm's own default is invisible on light. */

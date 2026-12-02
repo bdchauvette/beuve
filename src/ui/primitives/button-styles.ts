@@ -8,7 +8,7 @@ import { focusRingStyles } from './focus-ring-styles.ts';
  * (the one action that moves things forward and can't be undone, such as Discard), `quiet` (no
  * chrome until hovered: toolbars, headers), `link` (text only, accent) and `icon` (square and
  * quiet: ×, toolbar icons), plus the sizes `small` for bars shorter than a control (the status
- * bar) and `large` for dialogs and empty screens. A button is at least `--beuve-size-control`
+ * bar, a suggestion field's header strip; on an `icon`, a smaller square) and `large` for dialogs and empty screens. A button is at least `--beuve-size-control`
  * tall (`-small`, `-large` for the sizes), as a `.field` is (ADR 0115 amendment 2026-11-18), with
  * its content centered, so buttons and fields in one row line up; a link is as tall as its text.
  * Every variant changes its background on hover; a disabled button has faint text and no
@@ -113,6 +113,12 @@ export const buttonStyles = css`
     padding: 0;
     font-size: var(--beuve-font-size-large);
     line-height: 1;
+  }
+
+  .button.icon.small {
+    inline-size: var(--beuve-size-control-small);
+    block-size: var(--beuve-size-control-small);
+    font-size: var(--beuve-font-size-body);
   }
 
   .button.link {

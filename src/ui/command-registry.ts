@@ -166,6 +166,7 @@ function behaviors(): Readonly<Record<CommandId, CommandBehavior>> {
     'note-move': none,
     'note-extend-selection': none,
     'note-clear-selection': none,
+    'suggestion-move': none,
     'run-setup': app,
     'edit-setup-command': app,
     'restart-language-servers': app,

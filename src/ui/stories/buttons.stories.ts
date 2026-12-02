@@ -73,6 +73,7 @@ export const Variants: StoryObj<ButtonArgs> = {
       <button class="button quiet" type="button">Quiet</button>
       <button class="button link" type="button">Link</button>
       <button class="button icon" type="button" aria-label="Close">×</button>
+      <button class="button icon small" type="button" aria-label="Remove">×</button>
       <button class="button small" type="button">Small</button>
       <button class="button primary large" type="button">Large primary</button>
     `);

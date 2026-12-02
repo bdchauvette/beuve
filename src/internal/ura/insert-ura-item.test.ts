@@ -120,6 +120,38 @@ describe('insertUraItem, listUraItems, findUraItem and updateUraItem', () => {
     expect(findUraItem(db, item.id)).toStrictEqual({ ok: true, value: done });
   });
 
+  test('stores reordered suggestions in their new positions, each keeping its id', ({
+    expect,
+    db,
+  }) => {
+    const item = createTestUraItem({
+      suggestions: [
+        { path: 'src/app.ts', startLine: 11, endLine: 11, replacement: 'a' },
+        { path: 'src/app.ts', startLine: 20, endLine: 21, replacement: 'b' },
+        { path: 'src/b.ts', startLine: 3, endLine: 2, replacement: 'c' },
+      ],
+    });
+    insertUraItem(db, item);
+    const reordered = [...item.suggestions.slice(2), ...item.suggestions.slice(0, 2)];
+    const edited = okValueFrom(
+      editUraItem(item, { suggestions: reordered }, { now: later(), deps: fixedUraDeps() }),
+    );
+    updateUraItem(db, edited);
+    expect(okValueFrom(findUraItem(db, item.id)).suggestions).toStrictEqual(reordered);
+    const rows = db
+      .prepare('SELECT position, id FROM ura_item_suggestions WHERE item_id = ? ORDER BY position;')
+      .all(item.id);
+    expect(
+      rows.map((row) => {
+        return { ...row };
+      }),
+    ).toStrictEqual(
+      reordered.map((suggestion, position) => {
+        return { position, id: suggestion.id };
+      }),
+    );
+  });
+
   test('reports unknown items', ({ expect, db }) => {
     const item = createTestUraItem();
     expect(updateUraItem(db, item)).toStrictEqual({
