@@ -10,8 +10,8 @@ import { buttonStyles } from './primitives/button-styles.ts';
  * A note form's ✨ Autoedit result line (ADR 0125, amendment "Autoedit: body and suggestions"),
  * placed inside the `<form>` above its action row, so the row never changes. It shows what the
  * form's `beuve-note-autoedit` reports (`beuve-note-autoedit-result`, {@link NoteAutoeditResult}):
- * Autoediting… while a request runs; "Autoedited", what main left out and why, and a quiet Undo
- * while the undo is offered; and a failure in the same place. Empty, it takes no room; its live region stays, so screen readers
+ * Autoediting… while a request runs; "Autoedited", what main left out and why, and a small
+ * bordered Undo at the line's end while the undo is offered; and a failure in the same place. Empty, it takes no room; its live region stays, so screen readers
  * hear each result once.
  */
 @customElement('beuve-note-autoedit-line')
@@ -23,18 +23,23 @@ export class BeuveNoteAutoeditLine extends LitElement {
         display: block;
       }
 
-      /* Inline, so a long result wraps as text and Undo moves to the next line only with its dot. */
+      /* The text wraps in its own column, and Undo stays at the line's end, beside its first line. */
       .line {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--beuve-space-2);
         font: var(--beuve-font-small);
         color: var(--beuve-text-muted);
       }
 
-      .undo {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--beuve-space-1);
-        vertical-align: middle;
-        white-space: nowrap;
+      .text {
+        flex: 1;
+        min-inline-size: 0;
+        align-self: center;
+      }
+
+      .line > .button {
+        flex: none;
       }
 
       .line.shown {
@@ -81,24 +86,23 @@ export class BeuveNoteAutoeditLine extends LitElement {
     const { isAutoediting, dropped, error } = this.result;
     const isShown = isAutoediting || dropped !== undefined || error !== '';
     return html`<div class="line ${isShown ? 'shown' : ''}">
-      <span role="status">${statusFrom(this.result)}</span>
+      <span class="text">
+        <span role="status">${statusFrom(this.result)}</span>
+        ${error === '' ? nothing : html`<span class="error" role="alert">${error}</span>`}
+      </span>
       ${
         dropped === undefined
           ? nothing
-          : html`<span class="undo">
-              <span aria-hidden="true">·</span>
-              <button
-                class="button quiet small"
-                type="button"
-                aria-label="Undo autoedit"
-                title="Put the body and suggestions back as they were before the autoedit"
-                @click=${this.onUndo}
-              >
-                Undo
-              </button>
-            </span>`
+          : html`<button
+              class="button small"
+              type="button"
+              aria-label="Undo autoedit"
+              title="Put the body and suggestions back as they were before the autoedit"
+              @click=${this.onUndo}
+            >
+              Undo
+            </button>`
       }
-      ${error === '' ? nothing : html`<span class="error" role="alert">${error}</span>`}
     </div>`;
   }
 }
