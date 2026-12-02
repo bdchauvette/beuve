@@ -63,6 +63,7 @@ function drops(counts: Partial<CheckedAutoeditDrops> = {}): CheckedAutoeditDrops
     notShown: 0,
     notText: 0,
     pastEnd: 0,
+    unchanged: 0,
     overlapping: 0,
     overLimit: 0,
     ...counts,
@@ -107,6 +108,28 @@ describe('checkAutoeditSuggestions', () => {
     expect(checked).toStrictEqual({
       suggestions: [],
       dropped: drops({ unknownId: 1, repeatedId: 1 }),
+    });
+  });
+
+  test('drops a suggestion the same as its lines, new or revising, and leaves the field', ({
+    expect,
+  }) => {
+    const checked = checkAutoeditSuggestions(
+      [
+        { id: 's1', path: 'src/a.ts', startLine: 10, endLine: 11, replacement: 'line 10\nline 11' },
+        proposed({ replacement: 'line 6' }),
+        { path: 'src/b.ts', startLine: 3, endLine: 3, replacement: 'line 3' },
+        proposed({ startLine: 7, endLine: 7, replacement: 'line 7\n' }),
+        proposed({ startLine: 8, endLine: 7, replacement: 'line 7' }),
+      ],
+      context(),
+    );
+    expect(checked).toStrictEqual({
+      suggestions: [
+        { path: 'src/a.ts', startLine: 7, endLine: 7, replacement: 'line 7\n' },
+        { path: 'src/a.ts', startLine: 8, endLine: 7, replacement: 'line 7' },
+      ],
+      dropped: drops({ unchanged: 3 }),
     });
   });
 

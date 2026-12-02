@@ -67,7 +67,7 @@ Children, in this order:
 - `outdated`: present instead of `anchor` when the note no longer maps onto `head-sha`. `reason` is `lines-changed` (lines it covers were edited or had lines inserted inside them), `file-deleted`, or `no-line-mapping` (beuve could not compare the two heads). `written-against-sha` is the head the reviewer wrote it on. Its child `original-anchor` has the same shape as `anchor`, but its lines belong to `written-against-sha`, not to `head-sha`.
 - `title`: one line of inline Markdown. Absent when the reviewer gave none.
 - `body`: Markdown, in a CDATA section. Always present; empty is `<body/>`.
-- `suggestions`: the note's suggestions in the reviewer's order, one `suggestion` each. Always present; none is `<suggestions/>`.
+- `suggestions`: the note's suggestions in the reviewer's order, one `suggestion` each. Always present; none is `<suggestions/>`. A suggestion whose replacement is exactly the text of its lines changes nothing and is left out, as is a note left saying nothing without it.
 
 ### `suggestion`
 

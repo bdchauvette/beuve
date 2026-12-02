@@ -16,6 +16,8 @@ export interface SuggestionEditorOptions {
   readonly text: string;
   /** The editor's accessible name. */
   readonly label: string;
+  /** The id of an element in `root` that describes the editor while it is there. */
+  readonly describedBy?: string;
   /** ⌘/Ctrl+Return. */
   readonly onSave: () => void;
   /** Escape. */
@@ -40,7 +42,7 @@ export interface SuggestionEditor {
  * Escape to cancel. Tab is not bound, so it moves focus as everywhere else (ADR 0068), and nothing
  * binds ⌘/ or ⌥↑/↓. `drawSelection` draws the selection and caret, so they take the theme's
  * tokens. Highlighting arrives as marks from beuve's own highlighter; no language package loads.
- * A field that starts with CRLF lines keeps them.
+ * A field that starts with CRLF lines keeps them, and its text round-trips exactly.
  */
 export function createSuggestionEditor(options: SuggestionEditorOptions): SuggestionEditor {
   const view = new EditorView({
@@ -92,7 +94,11 @@ function extensionsFor(options: SuggestionEditorOptions): Extension[] {
       },
       ...standardKeymap,
     ]),
-    EditorView.contentAttributes.of({ 'aria-label': options.label, 'aria-multiline': 'true' }),
+    EditorView.contentAttributes.of({
+      'aria-label': options.label,
+      'aria-multiline': 'true',
+      ...(options.describedBy !== undefined && { 'aria-describedby': options.describedBy }),
+    }),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         options.onChange(update.state.doc.toString());
@@ -100,11 +106,21 @@ function extensionsFor(options: SuggestionEditorOptions): Extension[] {
     }),
     marksField,
     suggestionEditorTheme,
+    EditorState.lineSeparator.of(lineSeparatorOf(options.text)),
   ];
-  if (options.text.includes('\r\n')) {
-    extensions.push(EditorState.lineSeparator.of('\r\n'));
-  }
   return extensions;
+}
+
+/**
+ * `\r\n` for a field over CRLF lines (one line of them ends in a lone `\r`), else `\n`. Set
+ * either way, so a `\r` that doesn't end a CRLF line stays in its line, as suggestions keep it,
+ * and an untouched field gives back exactly the text it started from.
+ */
+function lineSeparatorOf(text: string): string {
+  if (text.includes('\r\n') || text.endsWith('\r')) {
+    return '\r\n';
+  }
+  return '\n';
 }
 
 const marksEffect = StateEffect.define<readonly TokenMark[]>();

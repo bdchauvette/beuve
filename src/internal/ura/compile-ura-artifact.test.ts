@@ -1,5 +1,9 @@
 import { describe } from 'vitest';
 
+import { okValueFrom } from '#testing/ok-value-from.ts';
+
+import { buildAgentReview } from './build-agent-review.ts';
+import { buildGithubReview } from './build-github-review.ts';
 import { compileUraArtifact } from './compile-ura-artifact.ts';
 import type { UraArtifactInput } from './compile-ura-artifact.ts';
 import type { LineMapping } from './line-mapping.ts';
@@ -96,6 +100,64 @@ describe('compileUraArtifact', () => {
         placement: { kind: 'current', suggestion: unread },
       },
     ]);
+  });
+
+  test('leaves out stored suggestions that change nothing, and an item left saying nothing', ({
+    expect,
+  }) => {
+    const item = createTestUraItem({
+      suggestions: [
+        { path: 'src/app.ts', startLine: 1, endLine: 2, replacement: 'a\r\nb\r' },
+        { path: 'src/app.ts', startLine: 3, endLine: 3, replacement: 'C' },
+        { path: 'src/app.ts', startLine: 4, endLine: 4, replacement: 'd' },
+        { path: 'lib/x.ts', startLine: 1, endLine: 1, replacement: 'y' },
+      ],
+    });
+    const [, changed, , unread] = item.suggestions;
+    const silent = createTestUraItem({
+      id: testUraIds.itemId(2),
+      title: '',
+      body: ' ',
+      suggestions: [{ path: 'src/app.ts', startLine: 4, endLine: 4, replacement: 'd' }],
+    });
+    const headTexts = new Map([
+      [testUraIds.headSha, new Map([['src/app.ts', 'a\r\nb\r\nc\r\nd']])],
+    ]);
+    const compiled = compileUraArtifact(
+      input({ items: [item, silent], lineMappings: [mapping()], headTexts }),
+    );
+    const { entries } = okValueFrom(compiled);
+    expect(entries.map((entry) => entry.item.id)).toStrictEqual([item.id]);
+    expect(entries[0]?.item.suggestions).toStrictEqual([changed, unread]);
+    expect(entries[0]?.suggestions.map((placed) => placed.suggestion)).toStrictEqual([
+      changed,
+      unread,
+    ]);
+  });
+
+  test('numbers GitHub suggestions and exports without the stored no-ops', ({ expect }) => {
+    const item = createTestUraItem({
+      headSha: testUraIds.laterHeadSha,
+      anchor: { kind: 'file', path: 'src/app.ts' },
+      title: 'Rename',
+      suggestions: [
+        { path: 'src/app.ts', startLine: 1, endLine: 1, replacement: 'one' },
+        { path: 'src/app.ts', startLine: 2, endLine: 2, replacement: 'b' },
+        { path: 'src/app.ts', startLine: 3, endLine: 3, replacement: 'three' },
+      ],
+    });
+    const headTexts = new Map([[testUraIds.laterHeadSha, new Map([['src/app.ts', 'a\nb\nc\n']])]]);
+    const artifact = okValueFrom(compileUraArtifact(input({ items: [item], headTexts })));
+    const review = buildGithubReview(artifact, {
+      commentableRanges: new Map([['src/app.ts', [{ start: 1, end: 3 }]]]),
+    });
+    expect(review.payload.comments.map((comment) => comment.body.split('\n', 1)[0])).toStrictEqual([
+      'Suggestion 1 of 2 for **Rename**',
+      'Suggestion 2 of 2 for **Rename**',
+    ]);
+    expect(review.payload.comments.map((comment) => comment.line)).toStrictEqual([1, 3]);
+    const exported = buildAgentReview(artifact).items[0]?.suggestions;
+    expect(exported?.map((suggestion) => suggestion.replacement)).toStrictEqual(['one', 'three']);
   });
 
   test('marks items outdated without a mapping to this head', ({ expect }) => {

@@ -11,6 +11,7 @@ import type {
   UraArtifact,
   UraArtifactError,
   UraArtifactVerdict,
+  UraEntry,
   UraPlacedSuggestion,
   UraPlacement,
   UraSuggestionPlacement,
@@ -45,6 +46,9 @@ export interface UraArtifactInput {
  * suggestions is placed on the summary's head (re-anchored if it was written against an older
  * one), each suggestion's patch is derived from `headTexts`, and the verdict is derived
  * from the labels unless the reviewer chose one. Approving over a staged blocking note is refused.
+ * A suggestion that changes nothing (stored before saving left such ones out) is left out of its
+ * entry and of the entry's `item`, so no export carries it and posting never waits for it; an item
+ * that then says nothing is left out (ADR 0162, amendment "Unchanged suggestions").
  */
 export function compileUraArtifact(input: UraArtifactInput): Result<UraArtifact, UraArtifactError> {
   const { summary } = input;
@@ -80,23 +84,34 @@ export function compileUraArtifact(input: UraArtifactInput): Result<UraArtifact,
     }
     return reanchorUraSuggestion(suggestion, mapping.files);
   };
-  const suggestionsOf = (item: UraItem): UraPlacedSuggestion[] => {
-    const texts = input.headTexts?.get(item.headSha);
-    return item.suggestions.map((suggestion): UraPlacedSuggestion => {
+  const entryOf = (staged: UraItem): UraEntry | undefined => {
+    const texts = input.headTexts?.get(staged.headSha);
+    const kept: UraSuggestion[] = [];
+    const suggestions: UraPlacedSuggestion[] = [];
+    for (const suggestion of staged.suggestions) {
       const text = texts?.get(suggestion.path);
       let patch: string | undefined;
       if (text !== undefined) {
         const derived = suggestedPatchFrom(text, suggestion);
+        if (!derived.ok && derived.error.kind === 'unchanged') {
+          continue;
+        }
         if (derived.ok) {
           patch = derived.value;
         }
       }
-      return {
+      kept.push(suggestion);
+      suggestions.push({
         suggestion,
-        placement: placeSuggestion(item, suggestion),
+        placement: placeSuggestion(staged, suggestion),
         ...(patch !== undefined && { patch }),
-      };
-    });
+      });
+    }
+    const item = { ...staged, suggestions: kept };
+    if (item.title === '' && item.body.trim() === '' && kept.length === 0) {
+      return undefined;
+    }
+    return { item, placement: place(item), suggestions };
   };
   const derived = deriveUraVerdict(staged);
   const blocking = staged.filter((item) => item.blocking).map((item) => item.id);
@@ -109,8 +124,8 @@ export function compileUraArtifact(input: UraArtifactInput): Result<UraArtifact,
   }
   return ok({
     summary,
-    entries: staged.map((item) => {
-      return { item, placement: place(item), suggestions: suggestionsOf(item) };
+    entries: staged.flatMap((item) => {
+      return entryOf(item) ?? [];
     }),
     verdict,
   });

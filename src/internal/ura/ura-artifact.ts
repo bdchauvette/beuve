@@ -59,8 +59,8 @@ export interface UraPlacedSuggestion {
   readonly placement: UraSuggestionPlacement;
   /**
    * The unified diff `suggestedPatchFrom` derives against the head the item was written against;
-   * absent when that file's text wasn't given, or the suggestion is out of its range or changes
-   * nothing.
+   * absent when that file's text wasn't given, or the suggestion is out of its range. A suggestion
+   * that changes nothing is not in the artifact.
    */
   readonly patch?: string;
 }

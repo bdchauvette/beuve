@@ -15,6 +15,7 @@ import type {
   UpdateUraItemRequest,
   UraExportView,
   UraItemView,
+  UraSavedItemView,
   UraListView,
   UraDeletedView,
   UraItemsChange,
@@ -88,6 +89,7 @@ import { checkSuggestionRanges } from './check-suggestion-ranges.ts';
 import { readSuggestionTexts } from './read-suggestion-texts.ts';
 import { renderUraExport } from './render-ura-export.ts';
 import { uraItemViewFrom } from './ura-item-view-from.ts';
+import { withoutUnchangedSuggestions } from './without-unchanged-suggestions.ts';
 import { uraSummaryFrom } from './ura-summary-from.ts';
 import { verdictNoticeFrom } from './verdict-notice-from.ts';
 import { uraFailure } from './ura-failure.ts';
@@ -95,8 +97,10 @@ import { uraFailure } from './ura-failure.ts';
 /** The notes list (Zone 3) as the renderer reaches it (ADR 0023, 0027). */
 export interface UraServices {
   readonly list: (request: ListUraItemsRequest) => Promise<IpcResult<UraListView>>;
-  readonly create: (request: CreateUraItemRequest) => Promise<IpcResult<UraItemView>>;
-  readonly update: (request: UpdateUraItemRequest) => Promise<IpcResult<UraItemView>>;
+  /** Stages a note, leaving out suggestions that change nothing (ADR 0162). */
+  readonly create: (request: CreateUraItemRequest) => Promise<IpcResult<UraSavedItemView>>;
+  /** Edits a note; new suggestions that change nothing are left out as on create. */
+  readonly update: (request: UpdateUraItemRequest) => Promise<IpcResult<UraSavedItemView>>;
   readonly reorder: (request: ReorderUraItemsRequest) => IpcResult<UraOrderView>;
   /** One change to several items of a session, all or none (ADR 0144). */
   readonly editMany: (request: EditUraItemsRequest) => Promise<IpcResult<UraItemsEditedView>>;
@@ -560,7 +564,7 @@ export function createUraServices(options: UraServicesOptions): UraServices {
       });
     },
 
-    create: async (request): Promise<IpcResult<UraItemView>> => {
+    create: async (request): Promise<IpcResult<UraSavedItemView>> => {
       const head = await headOf(request.sessionId);
       if (!head.ok) {
         return head;
@@ -594,21 +598,22 @@ export function createUraServices(options: UraServicesOptions): UraServices {
       if (!headTexts.ok) {
         return headTexts;
       }
-      const inserted = insertUraItem(db, item.value);
+      const kept = withoutUnchangedSuggestions(item.value, headTexts.value);
+      if (!kept.ok) {
+        return kept;
+      }
+      const saving = kept.value.item;
+      const inserted = insertUraItem(db, saving);
       if (!inserted.ok) {
         return uraFailure(logger, inserted.error);
       }
-      changed(item.value.sessionId);
-      const place = await placer(head.value, [item.value]);
-      return ok(
-        uraItemViewFrom(item.value, {
-          ...place(item.value),
-          headTexts: headTexts.value,
-        }),
-      );
+      changed(saving.sessionId);
+      const place = await placer(head.value, [saving]);
+      const view = uraItemViewFrom(saving, { ...place(saving), headTexts: headTexts.value });
+      return ok(savedView(view, kept.value.leftOut));
     },
 
-    update: async ({ itemId, ...edit }): Promise<IpcResult<UraItemView>> => {
+    update: async ({ itemId, ...edit }): Promise<IpcResult<UraSavedItemView>> => {
       const found = findUraItem(db, itemId as UraItemId);
       if (!found.ok) {
         return uraFailure(logger, found.error);
@@ -617,6 +622,8 @@ export function createUraServices(options: UraServicesOptions): UraServices {
       if (!edited.ok) {
         return uraFailure(logger, edited.error);
       }
+      let saving = edited.value;
+      let leftOut = 0;
       if (edit.suggestions !== undefined) {
         const head = await headOf(edited.value.sessionId);
         if (!head.ok) {
@@ -626,13 +633,22 @@ export function createUraServices(options: UraServicesOptions): UraServices {
         if (!checked.ok) {
           return checked;
         }
+        const kept = withoutUnchangedSuggestions(edited.value, checked.value);
+        if (!kept.ok) {
+          return kept;
+        }
+        ({ item: saving, leftOut } = kept.value);
       }
-      const saved = updateUraItem(db, edited.value);
+      const saved = updateUraItem(db, saving);
       if (!saved.ok) {
         return uraFailure(logger, saved.error);
       }
-      changed(edited.value.sessionId);
-      return viewOne(edited.value);
+      changed(saving.sessionId);
+      const view = await viewOne(saving);
+      if (!view.ok) {
+        return view;
+      }
+      return ok(savedView(view.value, leftOut));
     },
 
     editMany: async ({ itemIds, change }): Promise<IpcResult<UraItemsEditedView>> => {
@@ -931,4 +947,12 @@ function putBackInOrder(db: DatabaseSync, { sessionId, order }: Deletion): void 
 
 function deriveStagedVerdict(items: readonly UraItem[]): UraVerdictView {
   return deriveUraVerdict(items.filter((item) => item.status.kind === 'staged'));
+}
+
+/** A saved note's view, with how many unchanged suggestions saving left out when it left any. */
+function savedView(view: UraItemView, leftOut: number): UraSavedItemView {
+  if (leftOut === 0) {
+    return view;
+  }
+  return { ...view, unchangedLeftOut: leftOut };
 }

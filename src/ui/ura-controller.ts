@@ -241,13 +241,23 @@ export class UraController implements ReactiveController {
       return;
     }
     request.settle(undefined);
+    const staged = `Staged “${plainTitleFrom(created.value.title)}”.`;
     this.patch({
-      notice: { tone: 'info', text: `Staged “${plainTitleFrom(created.value.title)}”.` },
+      notice: { tone: 'info', text: withLeftOut(staged, created.value.unchangedLeftOut) },
     });
   }
 
+  /** Saves an edited note; says so when main left unchanged suggestions out (ADR 0162). */
   async update(detail: UraUpdateDetail): Promise<void> {
-    await this.call(async (bridge) => bridge.invoke('ura:update', detail));
+    await this.call(async (bridge) => {
+      const updated = await bridge.invoke('ura:update', detail);
+      if (updated.ok && updated.value.unchangedLeftOut !== undefined) {
+        this.patch({
+          notice: { tone: 'info', text: withLeftOut('', updated.value.unchangedLeftOut) },
+        });
+      }
+      return updated;
+    });
   }
 
   /** One change to several notes, all or none, in one call (ADR 0144). */
@@ -460,4 +470,17 @@ function sizeText(characters: number): string {
     return `${String(characters)} characters`;
   }
   return `${(characters / 1024).toFixed(1)} K characters`;
+}
+
+/**
+ * A notice, followed by how many unchanged suggestions saving left out when it left any: "Staged
+ * “Rename”. 1 unchanged suggestion left out." (ADR 0162, amendment "Unchanged suggestions").
+ */
+function withLeftOut(text: string, leftOut: number | undefined): string {
+  if (leftOut === undefined || leftOut === 0) {
+    return text;
+  }
+  return [text, `${countNoun(leftOut, 'unchanged suggestion')} left out.`]
+    .filter((part) => part !== '')
+    .join(' ');
 }

@@ -30,6 +30,7 @@ function drops(counts: Partial<AutoeditDropsView> = {}): AutoeditDropsView {
     notShown: 0,
     notText: 0,
     pastEnd: 0,
+    unchanged: 0,
     overlapping: 0,
     overLimit: 0,
     ...counts,
