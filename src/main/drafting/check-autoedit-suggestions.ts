@@ -6,6 +6,7 @@ import type {
 import type { ShownLines } from '#internal/chat/build-note-draft-prompt.ts';
 import { noteSuggestionIdFrom } from '#internal/chat/note-suggestion-id-from.ts';
 import type { UraHeadTexts } from '#internal/ura/compile-ura-artifact.ts';
+import { isUraSuggestionUnchanged } from '#internal/ura/is-ura-suggestion-unchanged.ts';
 import { uraSuggestionLimits } from '#internal/ura/ura-suggestion-limits.ts';
 
 import { checkSuggestionRanges } from '../ura/check-suggestion-ranges.ts';
@@ -45,7 +46,8 @@ interface Candidate {
  * amendment "Autoedit: body and suggestions") and counts the rest as dropped, each under the
  * first check it failed, so the form can say why. A suggestion is kept when its `id` is one of
  * the draft's (each revised once) or absent; it is on lines the prompt showed, inside the file at
- * the head (`checkSuggestionRanges`); it is within `uraSuggestionLimits`; and it overlaps no other
+ * the head (`checkSuggestionRanges`) and changes them (`unchanged` otherwise, ADR 0162's amendment
+ * "Unchanged suggestions"); it is within `uraSuggestionLimits`; and it overlaps no other
  * suggestion the note would have. Revisions are placed first, against every other draft
  * suggestion as it was and as revised, then new ones in order, against the suggestions the note
  * would then have. A draft suggestion the answer leaves out, or whose revision is dropped, stays
@@ -70,6 +72,7 @@ export function checkAutoeditSuggestions(
     notShown: 0,
     notText: 0,
     pastEnd: 0,
+    unchanged: 0,
     overlapping: 0,
     overLimit: 0,
   };
@@ -145,8 +148,8 @@ function isSameSuggestion(
 }
 
 /**
- * The first check a suggestion fails on its own (the limits, shown lines, the file at the head),
- * or `undefined` when it passes them all.
+ * The first check a suggestion fails on its own (the limits, shown lines, the file at the head,
+ * whether it changes its lines), or `undefined` when it passes them all.
  */
 function rejectionOf(
   suggestion: ProposedSuggestion,
@@ -162,7 +165,8 @@ function rejectionOf(
   if (!isShown(suggestion, context.shownLines)) {
     return 'notShown';
   }
-  if (context.texts.get(context.headSha)?.get(suggestion.path) === undefined) {
+  const text = context.texts.get(context.headSha)?.get(suggestion.path);
+  if (text === undefined) {
     return 'notText';
   }
   const ranges = checkSuggestionRanges(
@@ -171,6 +175,9 @@ function rejectionOf(
   );
   if (!ranges.ok) {
     return 'pastEnd';
+  }
+  if (isUraSuggestionUnchanged(text, suggestion)) {
+    return 'unchanged';
   }
   return undefined;
 }

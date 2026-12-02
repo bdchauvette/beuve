@@ -1494,8 +1494,18 @@ export type UraSuggestionPlacementView =
 export interface UraSuggestionView extends UraSuggestionDraftView {
   /** Unique within the note and kept across edits that send it back. */
   readonly id: string;
-  /** Absent when the file can't be read at the item's head, or the suggestion changes nothing. */
+  /**
+   * Absent when the file can't be read at the item's head (or doesn't hold the lines), or the
+   * suggestion changes nothing, which `unchanged` says.
+   */
   readonly patch?: string;
+  /**
+   * Set when the replacement is exactly the text of its lines at the item's head, so it changes
+   * nothing: saving leaves such a suggestion out, and none is exported or posted, but one stored
+   * before that is still listed (ADR 0162, amendment "Unchanged suggestions"). Absent when it
+   * changes something or main couldn't read the file to tell.
+   */
+  readonly unchanged?: true;
   /** Placed on its own, like the item; outdated suggestions are kept. */
   readonly placement: UraSuggestionPlacementView;
 }
@@ -1604,6 +1614,15 @@ export interface UpdateUraItemRequest {
 }
 
 /**
+ * A note `ura:create` or `ura:update` saved. Main leaves out every suggestion it was sent whose
+ * replacement is exactly the text of its lines at the note's head, and counts them here so the
+ * form can say so (ADR 0162, amendment "Unchanged suggestions"); absent when none was.
+ */
+export interface UraSavedItemView extends UraItemView {
+  readonly unchangedLeftOut?: number;
+}
+
+/**
  * `ura:autoedit-note` (ADR 0125 and its amendment "Autoedit: body and suggestions"): ✨ Autoedit
  * for a note being written or edited. One model request outside the chat, on the `draft` role,
  * whose context is only this draft (its suggestions included) and the diff hunks near `anchor` at
@@ -1668,6 +1687,11 @@ export interface AutoeditDropsView {
   readonly notText: number;
   /** On lines past the end of the file at the head. */
   readonly pastEnd: number;
+  /**
+   * Its replacement is exactly the text of its lines at the head, so it would change nothing (ADR
+   * 0162, amendment "Unchanged suggestions"); a revision like that leaves the field as it was.
+   */
+  readonly unchanged: number;
   /** Overlaps another of the note's suggestions. */
   readonly overlapping: number;
   /** Would take the note over `uraSuggestionLimits.maxSuggestions`. */
@@ -3129,11 +3153,11 @@ export interface InvokeChannelMap {
   'ura:list': { readonly request: ListUraItemsRequest; readonly response: IpcResult<UraListView> };
   'ura:create': {
     readonly request: CreateUraItemRequest;
-    readonly response: IpcResult<UraItemView>;
+    readonly response: IpcResult<UraSavedItemView>;
   };
   'ura:update': {
     readonly request: UpdateUraItemRequest;
-    readonly response: IpcResult<UraItemView>;
+    readonly response: IpcResult<UraSavedItemView>;
   };
   'ura:edit-many': {
     readonly request: EditUraItemsRequest;

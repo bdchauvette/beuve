@@ -14,6 +14,7 @@ const reasons: readonly (readonly [keyof AutoeditDropsView, NounForms])[] = [
     { one: 'outside the lines it was shown', other: 'outside the lines they were shown' },
   ],
   ['overlapping', { one: 'overlapping another', other: 'overlapping another' }],
+  ['unchanged', { one: 'the same as its lines', other: 'the same as their lines' }],
   ['pastEnd', { one: 'past the end of the file', other: 'past the end of the file' }],
   ['notText', { one: 'not in a text file', other: 'not in text files' }],
   ['tooLarge', { one: 'too large', other: 'too large' }],

@@ -220,6 +220,33 @@ describe('UraController', () => {
     });
   });
 
+  test('says how many unchanged suggestions staging or saving left out', async ({ expect }) => {
+    const { ura } = createUraHarness({
+      review: reviewOf(),
+      replies: {
+        'ura:create': ok({ ...createUraItemView({ title: 'Handle it' }), unchangedLeftOut: 1 }),
+        'ura:update': ok({ ...createUraItemView(), unchangedLeftOut: 2 }),
+      },
+    });
+    await ura.create({
+      anchor: { kind: 'change' },
+      headSha: 'a'.repeat(40),
+      draft: { severity: 'issue', blocking: false, title: 'Handle it', body: '', suggestions: [] },
+      settle: (): void => {
+        // The composer closes.
+      },
+    });
+    expect(ura.notice).toStrictEqual({
+      tone: 'info',
+      text: 'Staged “Handle it”. 1 unchanged suggestion left out.',
+    });
+    await ura.update({ itemId: 'i1', suggestions: [] });
+    expect(ura.notice).toStrictEqual({
+      tone: 'info',
+      text: '2 unchanged suggestions left out.',
+    });
+  });
+
   test('shows a new order at once and puts it right when main refuses', async ({ expect }) => {
     const first = createUraItemView({ id: 'i1' });
     const second = createUraItemView({ id: 'i2' });
@@ -356,6 +383,7 @@ describe('UraController', () => {
             notShown: 1,
             notText: 0,
             pastEnd: 0,
+            unchanged: 0,
             overlapping: 0,
             overLimit: 0,
           },

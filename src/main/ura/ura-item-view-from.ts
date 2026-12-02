@@ -7,6 +7,7 @@ import type {
 } from '#contract/ipc-contract.ts';
 import type { UraHeadTexts } from '#internal/ura/compile-ura-artifact.ts';
 import { isUraItemPosted } from '#internal/ura/is-ura-item-posted.ts';
+import { isUraSuggestionUnchanged } from '#internal/ura/is-ura-suggestion-unchanged.ts';
 import { suggestedPatchFrom } from '#internal/ura/suggested-patch-from.ts';
 import type { UraItem } from '#internal/ura/ura-item.ts';
 import type { UraPosting } from '#internal/ura/ura-posting.ts';
@@ -25,14 +26,15 @@ export interface UraItemViewContext {
 /**
  * The URA domain's item as plain contract data, with where it and each suggestion sit on the
  * current head, the GitHub review that carried it once every piece of it was posted, and each
- * suggestion's derived patch (ADR 0162).
+ * suggestion's derived patch, or that it changes nothing (ADR 0162, amendment "Unchanged
+ * suggestions"); a suggestion that changes nothing is never posted, so posting doesn't wait for it.
  */
 export function uraItemViewFrom(
   item: UraItem,
   { placement, suggestionPlacements = [], postings = [], headTexts }: UraItemViewContext,
 ): UraItemView {
   const files = headTexts?.get(item.headSha);
-  const posted = postedViewOf(item, postings);
+  const posted = postedViewOf(withoutUnchanged(item, files), postings);
   return {
     id: item.id,
     sessionId: item.sessionId,
@@ -55,6 +57,9 @@ export function uraItemViewFrom(
         return view;
       }
       const patch = suggestedPatchFrom(text, suggestion);
+      if (!patch.ok && patch.error.kind === 'unchanged') {
+        return { ...view, unchanged: true };
+      }
       if (!patch.ok) {
         return view;
       }
@@ -64,6 +69,20 @@ export function uraItemViewFrom(
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     ...(posted !== undefined && { posted }),
+  };
+}
+
+/** The item without the suggestions that change nothing, which are never posted. */
+function withoutUnchanged(item: UraItem, files: ReadonlyMap<string, string> | undefined): UraItem {
+  if (files === undefined) {
+    return item;
+  }
+  return {
+    ...item,
+    suggestions: item.suggestions.filter((suggestion) => {
+      const text = files.get(suggestion.path);
+      return text === undefined || !isUraSuggestionUnchanged(text, suggestion);
+    }),
   };
 }
 

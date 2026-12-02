@@ -1456,6 +1456,7 @@ describe('ura:autoedit-note', () => {
                 notShown: 0,
                 notText: 0,
                 pastEnd: 0,
+                unchanged: 0,
                 overlapping: 0,
                 overLimit: 0,
               },

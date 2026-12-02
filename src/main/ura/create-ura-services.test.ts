@@ -158,6 +158,101 @@ describe('URA services (integration: SQLite + git, no Electron)', { timeout: 30_
     });
   });
 
+  test('leaves out suggestions that change nothing on save, and stored ones from exports', async ({
+    expect,
+    services,
+    db,
+    sessionId,
+  }) => {
+    const same = {
+      path: 'src/app.ts',
+      startLine: 2,
+      endLine: 3,
+      replacement: appLines().slice(1, 3).join('\n'),
+    };
+    const changed = { path: 'src/app.ts', startLine: 6, endLine: 6, replacement: '  return 3;' };
+    const created = okValueFrom(
+      await services.ura.create({
+        sessionId,
+        anchor: { kind: 'change' },
+        severity: 'suggestion',
+        title: 'Return three',
+        body: '',
+        suggestions: [same, changed],
+      }),
+    );
+    expect(created.unchangedLeftOut).toBe(1);
+    expect(created.suggestions.map(({ startLine }) => startLine)).toStrictEqual([6]);
+    const insertion = { path: 'src/app.ts', startLine: 8, endLine: 7, replacement: '' };
+    await expect(
+      services.ura.create({
+        sessionId,
+        anchor: { kind: 'change' },
+        severity: 'suggestion',
+        title: 'Insert nothing',
+        body: '',
+        suggestions: [insertion],
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    await expect(
+      services.ura.create({
+        sessionId,
+        anchor: { kind: 'change' },
+        severity: 'suggestion',
+        title: '',
+        body: '',
+        suggestions: [same],
+      }),
+    ).resolves.toStrictEqual({
+      ok: false,
+      error: {
+        code: 'invalid-request',
+        message: 'The suggestion is the same as its lines, and the note says nothing else.',
+      },
+    });
+
+    const kept = created.suggestions[0]?.id ?? '';
+    const updated = okValueFrom(
+      await services.ura.update({
+        itemId: created.id,
+        suggestions: [
+          { ...changed, id: kept },
+          { path: 'src/app.ts', startLine: 1, endLine: 0, replacement: '// top' },
+          { path: 'src/app.ts', startLine: 7, endLine: 7, replacement: '}' },
+        ],
+      }),
+    );
+    expect(updated.unchangedLeftOut).toBe(1);
+    expect(
+      updated.suggestions.map(({ id, startLine }) => {
+        return [id === kept, startLine];
+      }),
+    ).toStrictEqual([
+      [true, 6],
+      [false, 1],
+    ]);
+    const retitled = okValueFrom(await services.ura.update({ itemId: created.id, title: 'Three' }));
+    expect(retitled).not.toHaveProperty('unchangedLeftOut');
+
+    // A no-op stored before saving left them out: listed as unchanged, never exported.
+    db.prepare('UPDATE ura_item_suggestions SET replacement = ? WHERE id = ?;').run(
+      '  return 2;',
+      kept,
+    );
+    const listed = okValueFrom(await services.ura.list({ sessionId })).items[0];
+    expect(
+      listed?.suggestions.map(({ patch, unchanged }) => {
+        return [patch !== undefined, unchanged];
+      }),
+    ).toStrictEqual([
+      [false, true],
+      [true, undefined],
+    ]);
+    const exported = okValueFrom(await services.ura.export({ sessionId, target: 'agent-json' }));
+    expect(exported.text).not.toContain('return 2;');
+    expect(exported.text).toContain('// top');
+  });
+
   test('re-anchors notes written at an older head, and flags replaced lines as outdated', async ({
     expect,
     services,

@@ -78,7 +78,8 @@ export interface AgentReviewSuggestion extends Partial<AgentReviewLines> {
   readonly replacement: string;
   /**
    * The unified diff of the replacement, derived from the file at `patchAgainstSha`, the head the
-   * note was written against; absent when the file couldn't be read or nothing changes.
+   * note was written against; absent when the file couldn't be read. A suggestion that changes
+   * nothing is not exported.
    */
   readonly patch?: string;
   readonly patchAgainstSha?: string;

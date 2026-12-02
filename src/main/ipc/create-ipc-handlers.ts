@@ -96,7 +96,7 @@ import type {
   SetupCommandView,
   SetupStatusView,
   UraExportView,
-  UraItemView,
+  UraSavedItemView,
   UraListView,
   ReviewThreadsView,
   UraDeletedView,
@@ -1153,7 +1153,7 @@ export function createIpcHandlers(
       }
       return invalid(parsed.error);
     },
-    'ura:create': async (request): Promise<IpcResult<UraItemView>> => {
+    'ura:create': async (request): Promise<IpcResult<UraSavedItemView>> => {
       const parsed = uraCreateRequest.safeParse(request);
       if (!parsed.success) {
         return invalid(parsed.error);
@@ -1166,7 +1166,7 @@ export function createIpcHandlers(
         ...(suggestions !== undefined && { suggestions }),
       });
     },
-    'ura:update': async (request): Promise<IpcResult<UraItemView>> => {
+    'ura:update': async (request): Promise<IpcResult<UraSavedItemView>> => {
       const parsed = uraUpdateRequest.safeParse(request);
       if (!parsed.success) {
         return invalid(parsed.error);

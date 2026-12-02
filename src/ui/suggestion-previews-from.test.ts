@@ -2,6 +2,7 @@ import { describe } from 'vitest';
 
 import { splitPatch } from './split-patch.ts';
 import { suggestionPreviewsFrom } from './suggestion-previews-from.ts';
+import type { SuggestionPreviewChange } from './suggestion-previews-from.ts';
 import { createUraItemView } from './testing/create-ura-item-view.ts';
 import { test } from './testing/test.ts';
 
@@ -21,17 +22,46 @@ describe('suggestionPreviewsFrom', () => {
       ],
     });
     expect(suggestionPreviewsFrom(item)).toStrictEqual([
-      { id: expect.any(String) as unknown, patch: 'first\n' },
+      { id: expect.any(String) as unknown, change: { kind: 'patch', patch: 'first\n' } },
       {
         id: expect.any(String) as unknown,
         heading: 'lib/b.ts:L2 (insert before)',
-        patch: '--- a/lib/b.ts\n+++ b/lib/b.ts\n@@ lines 2–1 @@\n+one\n+two\n',
+        change: {
+          kind: 'not-compared',
+          text: 'Couldn’t compare with the head',
+          replacement: 'one\ntwo',
+        },
       },
       {
         id: expect.any(String) as unknown,
         heading: 'lib/b.ts:L9',
-        patch: '--- a/lib/b.ts\n+++ b/lib/b.ts\n@@ lines 9–9 @@\n',
+        change: {
+          kind: 'not-compared',
+          text: 'Couldn’t compare with the head: removes the lines',
+          replacement: '',
+        },
       },
+    ]);
+  });
+
+  test('says a suggestion the same as its lines changes nothing, naming the lines', ({
+    expect,
+  }) => {
+    const item = createUraItemView({
+      suggestions: [
+        { path: 'src/a.ts', startLine: 3, endLine: 4, replacement: 'x', unchanged: true },
+        { path: 'lib/b.ts', startLine: 5, endLine: 7, replacement: 'y', unchanged: true },
+        { path: 'lib/b.ts', startLine: 9, endLine: 9, replacement: 'z', unchanged: true },
+      ],
+    });
+    expect(
+      suggestionPreviewsFrom(item).map((preview) => {
+        return [preview.heading, preview.change];
+      }),
+    ).toStrictEqual([
+      [undefined, { kind: 'unchanged', text: 'No change: same as these lines' }],
+      ['lib/b.ts:L5–7', { kind: 'unchanged', text: 'No change: same as lines 5–7' }],
+      ['lib/b.ts:L9', { kind: 'unchanged', text: 'No change: same as line 9' }],
     ]);
   });
 
@@ -45,7 +75,7 @@ describe('suggestionPreviewsFrom', () => {
       ],
     });
     const changed = suggestionPreviewsFrom(item).map((preview) => {
-      return splitPatch(preview.patch)
+      return splitPatch(patchOf(preview.change))
         .filter((line) => line.kind === 'added' || line.kind === 'removed')
         .map((line) => line.text);
     });
@@ -59,3 +89,10 @@ describe('suggestionPreviewsFrom', () => {
     expect(suggestionPreviewsFrom(createUraItemView())).toStrictEqual([]);
   });
 });
+
+function patchOf(change: SuggestionPreviewChange): string {
+  if (change.kind === 'patch') {
+    return change.patch;
+  }
+  return '';
+}

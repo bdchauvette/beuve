@@ -5,6 +5,7 @@ import { describeUraItem } from './describe-ura-item.ts';
 import { noteMarksFrom } from './note-marks-from.ts';
 import { splitPatch } from './split-patch.ts';
 import { suggestionPreviewsFrom } from './suggestion-previews-from.ts';
+import type { SuggestionPreviewChange } from './suggestion-previews-from.ts';
 import './primitives/beuve-agent-mark.ts';
 import { uraSeverityEmoji } from './ura-severity-emoji.ts';
 
@@ -91,11 +92,29 @@ function noteText(item: UraItemView): NoteText {
   if (line !== '' || previews.length === 0) {
     return { text: line, isBodyText: true };
   }
-  const added = previews
-    .flatMap((preview) => splitPatch(preview.patch))
-    .find((patchLine) => patchLine.kind === 'added')?.text;
-  if (added === undefined) {
-    return { text: 'Suggests removing these lines', isBodyText: true };
+  const added = previews.flatMap((preview) => addedLinesOf(preview.change)).at(0);
+  if (added !== undefined) {
+    return { text: `\`${added.trim()}\``, isBodyText: true };
   }
-  return { text: `\`${added.slice(1).trim()}\``, isBodyText: true };
+  if (previews.every((preview) => preview.change.kind === 'unchanged')) {
+    return { text: 'Suggests no change', isBodyText: true };
+  }
+  return { text: 'Suggests removing these lines', isBodyText: true };
+}
+
+/** The lines a suggestion adds, without their `+`: none for one that changes nothing. */
+function addedLinesOf(change: SuggestionPreviewChange): string[] {
+  switch (change.kind) {
+    case 'patch': {
+      return splitPatch(change.patch)
+        .filter((patchLine) => patchLine.kind === 'added')
+        .map((patchLine) => patchLine.text.slice(1));
+    }
+    case 'unchanged': {
+      return [];
+    }
+    case 'not-compared': {
+      return change.replacement.split('\n').filter((line) => line !== '');
+    }
+  }
 }

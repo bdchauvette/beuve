@@ -15,6 +15,7 @@ function drops(counts: Partial<AutoeditDropsView> = {}): AutoeditDropsView {
     notShown: 0,
     notText: 0,
     pastEnd: 0,
+    unchanged: 0,
     overlapping: 0,
     overLimit: 0,
     ...counts,
@@ -32,6 +33,11 @@ describe('describeAutoeditResult', () => {
     [{ tooLarge: 1 }, 'Autoedited · 1 suggestion left out: too large'],
     [{ overLimit: 2 }, 'Autoedited · 2 suggestions left out: over the note’s suggestion limit'],
     [{ emptyInsertion: 1 }, 'Autoedited · 1 suggestion left out: inserting nothing'],
+    [{ unchanged: 1 }, 'Autoedited · 1 suggestion left out: the same as its lines'],
+    [
+      { unchanged: 2, overlapping: 1 },
+      'Autoedited · 3 suggestions left out: 2 the same as their lines, 1 overlapping another',
+    ],
     [
       { unknownId: 1 },
       'Autoedited · 1 suggestion left out: revising a suggestion the note doesn’t have',

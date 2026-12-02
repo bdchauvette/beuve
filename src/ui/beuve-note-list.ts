@@ -68,6 +68,7 @@ import { completionListStyles } from './completion-list-styles.ts';
 import { EmojiCompletion } from './emoji-completion.ts';
 import { emojiCompletionStyles } from './emoji-completion-styles.ts';
 import { suggestionPreviewsFrom } from './suggestion-previews-from.ts';
+import type { SuggestionPreviewChange } from './suggestion-previews-from.ts';
 
 /** A status line under the export buttons; `tone` colors it. */
 export interface NoteListNotice {
@@ -606,6 +607,24 @@ export class BeuveNoteList extends LitElement {
       .suggestion-preview > .anchor {
         justify-self: start;
         max-inline-size: 100%;
+      }
+
+      .suggestion-preview > .no-diff {
+        font: var(--beuve-font-small);
+        color: var(--beuve-text-muted);
+      }
+
+      .suggestion-preview > .replacement {
+        max-block-size: var(--beuve-size-scroll-short);
+        margin: 0;
+        padding: var(--beuve-space-0-5) var(--beuve-space-2);
+        overflow: auto;
+        border: var(--beuve-border-width) solid var(--beuve-border);
+        border-radius: var(--beuve-radius-small);
+        background: var(--beuve-code-bg);
+        font: var(--beuve-font-code);
+        font-size: var(--beuve-font-size-caption);
+        line-height: var(--beuve-line-height-compact);
       }
 
       .posted {
@@ -1419,7 +1438,9 @@ export class BeuveNoteList extends LitElement {
 
   /**
    * Each suggestion's own preview, under its `path:L` lines when they aren't the note's (ADR
-   * 0162). Joining their patches made one file's diff with the next one's header inside it.
+   * 0162). Joining their patches made one file's diff with the next one's header inside it. One
+   * that changes nothing, or that main couldn't compare with the head, says so in a muted line
+   * instead of showing a diff (amendment "Unchanged suggestions").
    */
   private renderSuggestionPreviews(item: UraItemView): TemplateResult {
     return html`<div class="suggestion-previews">
@@ -1430,7 +1451,7 @@ export class BeuveNoteList extends LitElement {
               ? nothing
               : html`<span class="anchor"><bdi>${pathText(preview.heading)}</bdi></span>`
           }
-          <beuve-patch-preview .patch=${preview.patch}></beuve-patch-preview>
+          ${renderSuggestionChange(preview.change)}
         </div>`;
       })}
     </div>`;
@@ -2347,6 +2368,26 @@ const saveAccelerators: Readonly<Record<KeyPlatform, string>> = {
 /** Whether the note says something in words, so a suggestion is extra rather than its content. */
 function hasNoteText(item: UraItemView): boolean {
   return item.title !== '' || item.body.trim() !== '';
+}
+
+/** A suggestion's change in its preview: its diff, or a muted line and maybe its replacement. */
+function renderSuggestionChange(change: SuggestionPreviewChange): TemplateResult {
+  switch (change.kind) {
+    case 'patch': {
+      return html`<beuve-patch-preview .patch=${change.patch}></beuve-patch-preview>`;
+    }
+    case 'unchanged': {
+      return html`<span class="no-diff">${change.text}</span>`;
+    }
+    case 'not-compared': {
+      return html`<span class="no-diff">${change.text}</span> ${
+          change.replacement === ''
+            ? nothing
+            : html`<pre class="replacement" aria-label="Suggested lines">
+${change.replacement}</pre>`
+        }`;
+    }
+  }
 }
 
 declare global {

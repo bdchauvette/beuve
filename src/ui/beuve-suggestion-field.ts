@@ -11,9 +11,11 @@ import { displayIcon } from './display-icon.ts';
 import { formatControlStyles } from './format-control-styles.ts';
 import { inPlaceShortcutOf } from './in-place-shortcut-of.ts';
 import { isOnNoteLines } from './is-on-note-lines.ts';
+import { isSuggestionUnchanged } from './is-suggestion-unchanged.ts';
 import { keyPlatformOf } from './key-platform-of.ts';
 import { loadTokenMarks } from './load-token-marks.ts';
 import { pathText } from './path-text.ts';
+import { badgeStyles } from './primitives/badge-styles.ts';
 import { buttonStyles } from './primitives/button-styles.ts';
 import type { SuggestionFieldView } from './suggestion-field-view.ts';
 import type { SuggestionFieldMove } from './suggestion-fields-after-move.ts';
@@ -63,11 +65,15 @@ type Phase = 'reading' | 'opening' | 'ready';
  * reports `text-focus` as every text field does. Presentational: also emits
  * `beuve-suggestion-field-remove`, `beuve-suggestion-field-save` (⌘/Ctrl+Return),
  * `beuve-suggestion-field-cancel` (Escape) and `beuve-suggestion-field-edit` (its text changed
- * after it opened, which ends an autoedit's undo).
+ * after it opened, which ends an autoedit's undo). While its text is exactly its lines at the
+ * head, the strip shows a muted "Unchanged" badge, which is also the editor's accessible description
+ * (amendment "Unchanged suggestions"); it reads the head's lines for that even when it starts from
+ * a replacement.
  */
 @customElement('beuve-suggestion-field')
 export class BeuveSuggestionField extends LitElement {
   static override styles = [
+    badgeStyles,
     buttonStyles,
     formatControlStyles,
     css`
@@ -173,6 +179,10 @@ export class BeuveSuggestionField extends LitElement {
         color: var(--beuve-warn);
       }
 
+      .unchanged {
+        flex: none;
+      }
+
       .spacer {
         flex: 1;
       }
@@ -193,6 +203,9 @@ export class BeuveSuggestionField extends LitElement {
   private editor: SuggestionEditor | undefined;
   /** The field's text while it has no editor: where it starts, or what it held when moved out. */
   private text: string | undefined;
+  /** The text of the field's lines at the note's head, once read; `''` for an insertion. */
+  private head: string | undefined;
+  private isReadingHead = false;
   private isOpening = false;
   private isFocusWanted = false;
   /** The latest text to highlight, while a frame to highlight it is pending. */
@@ -311,6 +324,8 @@ export class BeuveSuggestionField extends LitElement {
   @state() accessor isDragging = false;
   /** Where a field dragged over this one would land; absent while none is. */
   @state() accessor dropSide: DropSide | undefined;
+  /** Whether the text is exactly its lines at the head, so saving would leave it out. */
+  @state() accessor isUnchanged = false;
 
   /** Reads the field's starting text if it has none, then builds its editor. */
   private async open(): Promise<void> {
@@ -321,6 +336,7 @@ export class BeuveSuggestionField extends LitElement {
     this.isOpening = true;
     try {
       this.text ??= await this.startingText(field);
+      this.readHead(field);
       this.phase = 'opening';
       const module = await loadEditorModule();
       const parent = this.renderRoot.querySelector<HTMLElement>('.editor');
@@ -332,6 +348,7 @@ export class BeuveSuggestionField extends LitElement {
         root: this.renderRoot,
         text: this.text,
         label: describeSuggestionLines(field).name,
+        describedBy: unchangedId,
         onSave: (): void => {
           this.emit('beuve-suggestion-field-save');
         },
@@ -342,6 +359,7 @@ export class BeuveSuggestionField extends LitElement {
           if (this.editor !== undefined) {
             this.emit('beuve-suggestion-field-edit');
           }
+          this.compareWithHead();
           this.scheduleHighlight(text);
         },
       });
@@ -365,11 +383,44 @@ export class BeuveSuggestionField extends LitElement {
     if (field.replacement !== undefined) {
       return field.replacement;
     }
-    const { headSha, path, startLine, endLine } = field;
+    const { startLine, endLine } = field;
     if (endLine === startLine - 1) {
       return '';
     }
     this.phase = 'reading';
+    const text = await this.readLines(field);
+    if (text === undefined) {
+      this.notice = 'beuve could not read these lines, so the field starts empty.';
+      return '';
+    }
+    this.head = text;
+    return text;
+  }
+
+  /**
+   * The text of the field's lines at its head, to tell whether the field changes them (amendment
+   * "Unchanged suggestions"). A field that started from them has it already; one that started from
+   * a stored or autoedited replacement asks once, without holding its editor back.
+   */
+  private readHead(field: SuggestionFieldView): void {
+    if (this.head !== undefined || this.isReadingHead) {
+      return;
+    }
+    if (field.endLine === field.startLine - 1) {
+      this.head = '';
+      return;
+    }
+    this.isReadingHead = true;
+    void this.readLines(field).then((text) => {
+      this.isReadingHead = false;
+      this.head = text;
+      this.compareWithHead();
+    });
+  }
+
+  /** Asks the container for the text of the field's lines at its head (`beuve-suggestion-lines`). */
+  private async readLines(field: SuggestionFieldView): Promise<string | undefined> {
+    const { headSha, path, startLine, endLine } = field;
     let answer: Promise<string | undefined> | undefined;
     const detail: SuggestionLinesRequestDetail = {
       headSha,
@@ -383,12 +434,19 @@ export class BeuveSuggestionField extends LitElement {
     this.dispatchEvent(
       new CustomEvent('beuve-suggestion-lines', { detail, bubbles: true, composed: true }),
     );
-    const text = await answer;
-    if (text === undefined) {
-      this.notice = 'beuve could not read these lines, so the field starts empty.';
-      return '';
+    return answer;
+  }
+
+  /** Updates the Unchanged tag from the text as it is now: one string comparison. */
+  private compareWithHead(): void {
+    const { field, head } = this;
+    const text = this.editor?.text() ?? this.text;
+    if (field === undefined || head === undefined || text === undefined) {
+      this.isUnchanged = false;
+      return;
     }
-    return text;
+    const lineCount = field.endLine - field.startLine + 1;
+    this.isUnchanged = isSuggestionUnchanged({ text, head, lineCount });
   }
 
   /** Highlights the latest text once a frame, so typing never waits for the highlighter. */
@@ -521,6 +579,16 @@ export class BeuveSuggestionField extends LitElement {
             : html`<span class="where" title=${labels.heading}>${pathText(labels.heading)}</span>`
         }
         ${field.outdated === undefined ? nothing : html`<span class="outdated">${field.outdated}</span>`}
+        ${
+          this.isUnchanged
+            ? html`<span
+                class="badge unchanged"
+                id=${unchangedId}
+                title="Same as these lines at the head: saving leaves this suggestion out"
+                >Unchanged</span
+              >`
+            : nothing
+        }
         <span class="spacer"></span>
         <button
           class="button icon small"
@@ -548,6 +616,9 @@ export class BeuveSuggestionField extends LitElement {
     void this.open();
   }
 }
+
+/** The Unchanged tag's id: the editor's accessible description names it while it shows. */
+const unchangedId = 'unchanged';
 
 /** Which side of a field a dragged one lands on. */
 type DropSide = 'before' | 'after';
