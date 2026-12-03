@@ -1,14 +1,21 @@
 name: Audit
 
-# Blocks on high or critical advisories. Only the lockfile is read, so there is no install. Runs when
-# dependencies change and weekly, not on every change: a new advisory should not fail unrelated
-# pull requests (ADR 0103).
+# Blocks on high or critical advisories that scripts/audit-exceptions.json does not accept by id
+# until a date (ADR 0164). Only the lockfile is read, so there is no install. Runs when dependencies
+# or the exceptions change and weekly, not on every change: a new advisory should not fail unrelated
+# pull requests (ADR 0103), and the weekly run catches an exception that has expired.
 on:
   push:
     branches: [main]
-    paths: ['package.json', 'package-lock.json', '.github/workflows/audit.yml']
+    paths: &audit-paths
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/audit-ci.ts'
+      - 'scripts/audit-exceptions.json'
+      - 'scripts/lib/audit/**'
+      - '.github/workflows/audit.yml'
   pull_request:
-    paths: ['package.json', 'package-lock.json', '.github/workflows/audit.yml']
+    paths: *audit-paths
   schedule:
     - cron: '17 7 * * 1'
   workflow_dispatch:
