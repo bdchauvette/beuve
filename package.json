@@ -38,7 +38,7 @@
     "deps": "depcruise src --config .dependency-cruiser.js",
     "deps:ci": "npm run deps",
     "storybook:ci": "storybook build --output-dir dist-storybook --quiet",
-    "audit:ci": "npm audit --audit-level=high",
+    "audit:ci": "node scripts/audit-ci.ts",
     "test": "vitest run",
     "test:ci": "vitest run --reporter=default --reporter=github-actions",
     "test:watch": "vitest",

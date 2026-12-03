@@ -21,3 +21,7 @@
 ## Consequences
 
 macOS minutes go to tests, the build and the package only, and a failure names its check. Static checks start in parallel, so the wall-clock time is the slowest one rather than the sum. Each static job pays for its own install, which the npm cache keeps small. Branch protection that requires `check (…)` must instead require `test (…)`, `build (…)` and `static (…)`; the `homebrew (cask)` job can be required too, because it reports as skipped when the cask is untouched. `--ignore-scripts` means a future lint or type rule that needs an install script's output fails in `static.yml`; run that script there or drop the flag for that job.
+
+## Amendment (2026-12-03): dated exceptions by advisory id
+
+`audit:ci` is now `node scripts/audit-ci.ts` ([ADR 0164](0164-dated-audit-exceptions.md)). It still blocks on any high or critical advisory, except those listed by GHSA id in `scripts/audit-exceptions.json`, each until its `expires` date; an expired exception or a malformed file fails it. It still reads only the lockfile and needs no install, and `audit.yml` also runs when the script or the exceptions change.
