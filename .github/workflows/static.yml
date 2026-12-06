@@ -83,7 +83,7 @@ jobs:
         with:
           persist-credentials: false
       # ubuntu-latest does not ship Homebrew.
-      - uses: Homebrew/actions/setup-homebrew@d482da0e602890d3160aade42e72c8556103bf04 # 2026.10.26.1
+      - uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
       - name: Lint the Homebrew cask
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
